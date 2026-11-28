@@ -50,6 +50,13 @@
       "when": 1795894701116,
       "tag": "0006_mes_referencia",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795896356641,
+      "tag": "0007_recuperacao_conta",
+      "breakpoints": true
     }
   ]
 }

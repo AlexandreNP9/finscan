@@ -6,7 +6,7 @@ import { respostaDeErro } from '../../../../lib/api';
 export async function POST(request: Request) {
   try {
     const { nome, email, senha } = await request.json();
-    const usuario = await criarUsuario(nome, email, await hashSenha(senha));
+    const usuario = await criarUsuario(nome, email, await hashSenha(senha, { nome, email }));
     await criarSessao(usuario.id);
     return NextResponse.json({ sucesso: true, usuario });
   } catch (error) {

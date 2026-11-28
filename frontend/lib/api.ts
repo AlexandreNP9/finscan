@@ -1,14 +1,23 @@
 import { NextResponse } from 'next/server';
 import { ErroSemPermissao, ErroValidacao } from './db/formato';
-import { ErroNaoAutenticado, exigirUsuario } from './auth';
+import { ErroMuitasTentativas, ErroNaoAutenticado, exigirUsuario } from './auth';
 
-/** Não autenticado → 401; sem permissão → 403; validação → 400 (com a mensagem); qualquer outro → 500 genérico. */
+/**
+ * Não autenticado → 401; sem permissão → 403; validação → 400 (com a mensagem); muitas tentativas →
+ * 429 (com Retry-After); qualquer outro → 500 genérico.
+ */
 export function respostaDeErro(error: unknown, mensagemPadrao: string) {
   if (error instanceof ErroNaoAutenticado) {
     return NextResponse.json({ sucesso: false, erro: error.message }, { status: 401 });
   }
   if (error instanceof ErroSemPermissao) {
     return NextResponse.json({ sucesso: false, erro: error.message }, { status: 403 });
+  }
+  if (error instanceof ErroMuitasTentativas) {
+    return NextResponse.json(
+      { sucesso: false, erro: error.message },
+      { status: 429, headers: { 'Retry-After': String(error.segundos) } },
+    );
   }
   if (error instanceof ErroValidacao) {
     return NextResponse.json({ sucesso: false, erro: error.message }, { status: 400 });

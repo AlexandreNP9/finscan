@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { buscarApi } from '../lib/cliente';
 
-/** Inicial do usuário que abre um menu com os ajustes (categorias, fontes pagadoras, grupos) e o "Sair". */
+/** Disparado por /conta ao salvar o nome (detail = nome novo), para o menu atualizar sem recarregar. */
+export const EVENTO_NOME_ALTERADO = 'finscan:nome-alterado';
+
+/** Inicial do usuário que abre um menu com os ajustes (conta, categorias, fontes pagadoras, grupos) e o "Sair". */
 export default function MenuUsuario() {
   const [nome, setNome] = useState('');
   const [aberto, setAberto] = useState(false);
@@ -16,6 +19,9 @@ export default function MenuUsuario() {
       .then((res) => res.json())
       .then((data) => data.sucesso && setNome(data.usuario.nome))
       .catch(() => {});
+    const aoAlterar = (e: Event) => setNome((e as CustomEvent<string>).detail);
+    window.addEventListener(EVENTO_NOME_ALTERADO, aoAlterar);
+    return () => window.removeEventListener(EVENTO_NOME_ALTERADO, aoAlterar);
   }, []);
 
   useEffect(() => {
@@ -60,6 +66,7 @@ export default function MenuUsuario() {
         <div role="menu" className="absolute right-0 top-12 z-40 w-60 rounded-lg border border-linha bg-superficie py-1 shadow-sm">
           <p className="px-4 py-2 text-[13px] text-texto-3 truncate" title={nome}>{nome || '…'}</p>
           <div className="border-t border-linha my-1" />
+          <Link role="menuitem" href="/conta" className={item} onClick={() => setAberto(false)}>Minha conta</Link>
           <Link role="menuitem" href="/categorias" className={item} onClick={() => setAberto(false)}>Categorias</Link>
           <Link role="menuitem" href="/agentes" className={item} onClick={() => setAberto(false)}>Fontes pagadoras</Link>
           <Link role="menuitem" href="/grupos" className={item} onClick={() => setAberto(false)}>Grupos</Link>

@@ -5,8 +5,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 // O nome do cookie é repetido aqui de propósito: lib/auth.ts é `server-only` e acessa o banco.
 const COOKIE_SESSAO = 'finscan_sessao';
 
-const PAGINAS_PUBLICAS = new Set(['/login', '/cadastro']);
-const API_PUBLICA = new Set(['/api/auth/login', '/api/auth/cadastro']);
+// Só para quem não está logado (logado vai para /).
+const PAGINAS_PUBLICAS = new Set(['/login', '/cadastro', '/esqueci-senha']);
+// Abertas logado ou não: o link do e-mail pode ser aberto num navegador com outra sessão.
+const PAGINAS_ABERTAS = new Set(['/redefinir-senha']);
+const API_PUBLICA = new Set(['/api/auth/login', '/api/auth/cadastro', '/api/auth/esqueci-senha', '/api/auth/redefinir-senha']);
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function json401() {
@@ -37,6 +40,13 @@ export function proxy(request: NextRequest) {
 
   if (ehApi) {
     return API_PUBLICA.has(pathname) || logado ? NextResponse.next() : json401();
+  }
+
+  if (PAGINAS_ABERTAS.has(pathname)) {
+    // O token vai na URL: não deixa ele sair no Referer para nenhum outro endereço.
+    const resposta = NextResponse.next();
+    resposta.headers.set('Referrer-Policy', 'no-referrer');
+    return resposta;
   }
 
   if (PAGINAS_PUBLICAS.has(pathname)) {

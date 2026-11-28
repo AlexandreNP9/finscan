@@ -1,4 +1,4 @@
-import { type AnyPgColumn, bigint, boolean, date, index, integer, numeric, pgTable, serial, text, time, timestamp, unique } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, char, date, index, integer, numeric, pgTable, serial, text, time, timestamp, unique } from 'drizzle-orm/pg-core';
 
 // Listas editáveis pela UI (/categorias e /agentes), uma por dono. O dono é um usuário
 // (lista pessoal: `usuario_id` preenchido, `grupo_id` null) ou um grupo (`grupo_id` preenchido,
@@ -74,6 +74,9 @@ export const transacoes = pgTable('transacoes', {
   desconto: numeric('desconto', { precision: 12, scale: 2 }).notNull().default('0'),
   dataEmissao: date('data_emissao', { mode: 'string' }),
   horaEmissao: time('hora_emissao'),
+  // Mês a que a compra se refere ("AAAA-MM"), para contar nas análises de outro mês (ex.: conta de
+  // dezembro paga em 30/11). Null = mês de `data_emissao`.
+  mesReferencia: char('mes_referencia', { length: 7 }),
   // Remover um agente da lista não apaga as transações; elas ficam sem agente.
   agenteId: integer('agente_id').references(() => agentes.id, { onDelete: 'set null' }),
   // Quem registrou a transação. Null = transação anterior à autenticação, ainda não atribuída

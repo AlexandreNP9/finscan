@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lte, notInArray, sql, type Column } from 'drizzle-orm';
 import { db, type Db } from './index';
 import { agentes, categorias, grupos, itens, sessoes, transacoes, usuarios } from './schema';
-import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora } from './formato';
+import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora, validarMes } from './formato';
 import type { Privilegios } from './grupos';
 import { CATEGORIAS_PADRAO } from './categorias-padrao';
 import type { Item, Transacao } from '../../types';
@@ -230,6 +230,7 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
     estabelecimento: t.estabelecimento,
     dataEmissao: t.dataEmissao ?? '',
     horaEmissao: t.horaEmissao ? t.horaEmissao.slice(0, 5) : '',
+    mesReferencia: t.mesReferencia ?? '',
     agenteOrigem: t.agente ?? '',
     usuario: t.usuario ?? '',
     items: itensPorTransacao.get(t.id) ?? [],
@@ -283,7 +284,9 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
       exigirPermissao(escopo, 'editarTodas');
     }
 
-    const cabecalho = await lerCabecalho(tx, p, escopo);
+    // Payload sem `mesReferencia` (cliente que não conhece o campo) mantém o valor gravado.
+    const { mesReferencia, ...resto } = await lerCabecalho(tx, p, escopo);
+    const cabecalho = 'mesReferencia' in p ? { ...resto, mesReferencia } : resto;
     await tx.update(transacoes).set(cabecalho).where(eq(transacoes.id, transacaoId));
 
     const existentes = new Set(
@@ -555,13 +558,18 @@ async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo) {
     agenteId = agente.id;
   }
 
+  const dataEmissao = validarData(p.dataEmissao);
+  const mesReferencia = validarMes(p.mesReferencia);
+
   return {
     chaveAcesso: texto(p.chaveAcesso) || null,
     estabelecimento: texto(p.estabelecimento),
     valorTotal: brParaNumeric(p.valorTotal, 'valorTotal') ?? '0',
     desconto: brParaNumeric(p.desconto, 'desconto') ?? '0',
-    dataEmissao: validarData(p.dataEmissao),
+    dataEmissao,
     horaEmissao: validarHora(p.horaEmissao),
+    // Igual ao mês da nota = sem referência própria (null), para continuar seguindo a data.
+    mesReferencia: mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
     agenteId,
   };
 }

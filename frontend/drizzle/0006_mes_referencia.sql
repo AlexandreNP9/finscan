@@ -1,0 +1,1 @@
+ALTER TABLE "transacoes" ADD COLUMN "mes_referencia" char(7);

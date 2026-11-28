@@ -1,7 +1,8 @@
 # Sobe o FinScan completo (app Next.js + PostgreSQL) a partir da raiz do repositório:
 #   cp .env.example .env   # opcional; sem ele valem os padrões abaixo
 #   docker compose up --build -d
-# Variáveis lidas do .env da raiz (veja .env.example): GEMINI_API_KEY, POSTGRES_PASSWORD.
+# Variáveis lidas do .env da raiz (veja .env.example): GEMINI_API_KEY, POSTGRES_PASSWORD e, para
+# e-mail, SMTP_* e URL_PUBLICA.
 services:
   db:
     image: postgres:16-alpine
@@ -37,6 +38,13 @@ services:
       DATABASE_URL: postgresql://finscan:${POSTGRES_PASSWORD:-finscan}@db:5432/finscan
       # Opcional: sem a chave o app funciona, só a categorização por IA (/categorizar) fica indisponível.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Opcionais: e-mail dos links de redefinição de senha. Sem SMTP_HOST o link vai para o log.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      URL_PUBLICA: ${URL_PUBLICA:-}
 
 volumes:
   finscan-db:

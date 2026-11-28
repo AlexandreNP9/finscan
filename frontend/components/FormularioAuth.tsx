@@ -3,8 +3,11 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { destinoPosLogin } from '../lib/cliente';
+import { avaliarSenha } from '../lib/senha';
 import Aviso from './Aviso';
 import Botao, { Spinner } from './Botao';
+import MedidorSenha from './MedidorSenha';
+import PaginaAuth, { classeInput, classeLabel } from './PaginaAuth';
 
 type Modo = 'login' | 'cadastro';
 
@@ -25,10 +28,6 @@ const TEXTOS: Record<Modo, { titulo: string; subtitulo: string; botao: string; e
   },
 };
 
-const classeInput =
-  'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
-const classeLabel = 'block text-[13px] font-medium text-texto-2 mb-1.5';
-
 export default function FormularioAuth({ modo }: { modo: Modo }) {
   const textos = TEXTOS[modo];
   const [nome, setNome] = useState('');
@@ -40,6 +39,13 @@ export default function FormularioAuth({ modo }: { modo: Modo }) {
   const enviar = async (e: FormEvent) => {
     e.preventDefault();
     setErro('');
+    if (modo === 'cadastro') {
+      const { nivel, dicas } = avaliarSenha(senha, { nome, email });
+      if (nivel === 0) {
+        setErro(dicas[0] ?? 'Senha muito fraca.');
+        return;
+      }
+    }
     setEnviando(true);
     try {
       const corpo = modo === 'cadastro' ? { nome, email, senha } : { email, senha };
@@ -68,49 +74,53 @@ export default function FormularioAuth({ modo }: { modo: Modo }) {
     : { texto: 'Já tem conta?', link: 'Entrar', href: '/login' };
 
   return (
-    <main className="flex-1 flex items-start md:items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm">
-        <p className="text-[17px] font-semibold tracking-tight">FinScan</p>
-        <h1 className="mt-8 text-[24px] font-semibold tracking-tight">{textos.titulo}</h1>
-        <p className="mt-1 text-texto-2">{textos.subtitulo}</p>
-
-        <form onSubmit={enviar} className="mt-6 space-y-4">
-          {modo === 'cadastro' && (
-            <div>
-              <label htmlFor="nome" className={classeLabel}>Nome</label>
-              <input id="nome" type="text" autoComplete="name" required maxLength={100}
-                value={nome} onChange={(e) => setNome(e.target.value)} className={classeInput} />
-            </div>
-          )}
-
+    <PaginaAuth titulo={textos.titulo} subtitulo={textos.subtitulo}>
+      <form onSubmit={enviar} className="mt-6 space-y-4">
+        {modo === 'cadastro' && (
           <div>
-            <label htmlFor="email" className={classeLabel}>E-mail</label>
-            <input id="email" type="email" autoComplete="email" required
-              value={email} onChange={(e) => setEmail(e.target.value)} className={classeInput} />
+            <label htmlFor="nome" className={classeLabel}>Nome</label>
+            <input id="nome" type="text" autoComplete="name" required maxLength={100}
+              value={nome} onChange={(e) => setNome(e.target.value)} className={classeInput} />
           </div>
+        )}
 
-          <div>
+        <div>
+          <label htmlFor="email" className={classeLabel}>E-mail</label>
+          <input id="email" type="email" autoComplete="email" required
+            value={email} onChange={(e) => setEmail(e.target.value)} className={classeInput} />
+        </div>
+
+        <div>
+          <div className="flex items-baseline justify-between gap-3">
             <label htmlFor="senha" className={classeLabel}>Senha</label>
-            <input id="senha" type="password" required
-              autoComplete={modo === 'cadastro' ? 'new-password' : 'current-password'}
-              minLength={modo === 'cadastro' ? 8 : undefined} maxLength={72}
-              aria-describedby={modo === 'cadastro' ? 'dica-senha' : undefined}
-              value={senha} onChange={(e) => setSenha(e.target.value)} className={classeInput} />
-            {modo === 'cadastro' && <p id="dica-senha" className="text-[13px] text-texto-3 mt-1.5">Mínimo de 8 caracteres.</p>}
+            {modo === 'login' && (
+              <Link
+                href={email ? `/esqueci-senha?email=${encodeURIComponent(email)}` : '/esqueci-senha'}
+                className="mb-1.5 text-[13px] font-medium text-acao hover:underline underline-offset-2"
+              >
+                Esqueci minha senha
+              </Link>
+            )}
           </div>
+          <input id="senha" type="password" required
+            autoComplete={modo === 'cadastro' ? 'new-password' : 'current-password'}
+            minLength={modo === 'cadastro' ? 8 : undefined} maxLength={72}
+            aria-describedby={modo === 'cadastro' ? 'forca-senha' : undefined}
+            value={senha} onChange={(e) => setSenha(e.target.value)} className={classeInput} />
+          {modo === 'cadastro' && <MedidorSenha id="forca-senha" senha={senha} nome={nome} email={email} />}
+        </div>
 
-          {erro && <Aviso tipo="erro">{erro}</Aviso>}
+        {erro && <Aviso tipo="erro">{erro}</Aviso>}
 
-          <Botao type="submit" disabled={enviando} className="w-full min-h-12">
-            {enviando ? <><Spinner /> {textos.enviando}</> : textos.botao}
-          </Botao>
-        </form>
+        <Botao type="submit" disabled={enviando} className="w-full min-h-12">
+          {enviando ? <><Spinner /> {textos.enviando}</> : textos.botao}
+        </Botao>
+      </form>
 
-        <p className="mt-6 text-[15px] text-texto-2">
-          {outroModo.texto}{' '}
-          <Link href={outroModo.href} className="font-semibold text-acao hover:underline underline-offset-2">{outroModo.link}</Link>
-        </p>
-      </div>
-    </main>
+      <p className="mt-6 text-[15px] text-texto-2">
+        {outroModo.texto}{' '}
+        <Link href={outroModo.href} className="font-semibold text-acao hover:underline underline-offset-2">{outroModo.link}</Link>
+      </p>
+    </PaginaAuth>
   );
 }

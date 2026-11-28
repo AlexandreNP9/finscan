@@ -66,6 +66,36 @@ export const sessoes = pgTable(
   (t) => [index('sessoes_usuario_id_idx').on(t.usuarioId)],
 );
 
+// Links de redefinição de senha ("esqueci minha senha"). O e-mail leva o token aleatório; aqui fica
+// só o SHA-256 dele. Uso único (`usado_em`) e prazo curto (`expira_em`).
+export const tokensRedefinicao = pgTable(
+  'tokens_redefinicao',
+  {
+    id: serial('id').primaryKey(),
+    usuarioId: integer('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    usadoEm: timestamp('usado_em', { withTimezone: true }),
+    criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('tokens_redefinicao_usuario_id_idx').on(t.usuarioId)],
+);
+
+// Limite de tentativas: falhas de login e pedidos de redefinição, por e-mail ou por IP
+// (`chave` = e-mail normalizado ou "ip:<endereço>"). Contadas numa janela de tempo recente.
+export const tentativasAuth = pgTable(
+  'tentativas_auth',
+  {
+    id: serial('id').primaryKey(),
+    tipo: text('tipo', { enum: ['login', 'redefinicao'] }).notNull(),
+    chave: text('chave').notNull(),
+    criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('tentativas_auth_tipo_chave_idx').on(t.tipo, t.chave, t.criadoEm)],
+);
+
 export const transacoes = pgTable('transacoes', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   chaveAcesso: text('chave_acesso'),

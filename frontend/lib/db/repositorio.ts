@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lte, notInArray, sql, type Column } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNull, lt, lte, ne, notInArray, sql, type Column } from 'drizzle-orm';
 import { db, type Db } from './index';
-import { agentes, categorias, grupos, itens, sessoes, transacoes, usuarios } from './schema';
+import { agentes, categorias, grupos, itens, sessoes, tentativasAuth, tokensRedefinicao, transacoes, usuarios } from './schema';
 import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora, validarMes } from './formato';
 import type { Privilegios } from './grupos';
 import { CATEGORIAS_PADRAO } from './categorias-padrao';
@@ -471,11 +471,16 @@ export function normalizarEmail(valor: unknown): string {
 }
 
 /** Cria a conta com as categorias padrão. `senhaHash` já vem calculado (lib/auth.ts); aqui só se valida nome e e-mail. */
-export async function criarUsuario(nome: unknown, email: unknown, senhaHash: string): Promise<Usuario> {
+function validarNome(nome: unknown): string {
   const nomeLimpo = texto(nome);
-  const emailLimpo = normalizarEmail(email);
   if (!nomeLimpo) throw new ErroValidacao('Informe o nome.');
   if (nomeLimpo.length > 100) throw new ErroValidacao('Nome muito longo.');
+  return nomeLimpo;
+}
+
+export async function criarUsuario(nome: unknown, email: unknown, senhaHash: string): Promise<Usuario> {
+  const nomeLimpo = validarNome(nome);
+  const emailLimpo = normalizarEmail(email);
   if (emailLimpo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
     throw new ErroValidacao('E-mail inválido.');
   }
@@ -525,6 +530,127 @@ export async function usuarioDaSessao(tokenHash: string): Promise<Usuario | null
     .innerJoin(usuarios, eq(sessoes.usuarioId, usuarios.id))
     .where(and(eq(sessoes.tokenHash, tokenHash), gt(sessoes.expiraEm, new Date())));
   return linha ?? null;
+}
+
+/** Troca o nome exibido da conta. */
+export async function atualizarNome(usuarioId: number, nome: unknown): Promise<Usuario> {
+  const [linha] = await db
+    .update(usuarios)
+    .set({ nome: validarNome(nome) })
+    .where(eq(usuarios.id, usuarioId))
+    .returning({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email });
+  return linha;
+}
+
+export async function buscarSenhaHash(usuarioId: number): Promise<string | null> {
+  const [linha] = await db.select({ senhaHash: usuarios.senhaHash }).from(usuarios).where(eq(usuarios.id, usuarioId));
+  return linha?.senhaHash ?? null;
+}
+
+export async function atualizarSenha(usuarioId: number, senhaHash: string): Promise<void> {
+  await db.update(usuarios).set({ senhaHash }).where(eq(usuarios.id, usuarioId));
+}
+
+/** Apaga as sessões do usuário (todas, ou todas menos a de `excetoHash`); devolve quantas apagou. */
+export async function apagarSessoesDoUsuario(usuarioId: number, excetoHash?: string): Promise<number> {
+  const apagadas = await db
+    .delete(sessoes)
+    .where(and(eq(sessoes.usuarioId, usuarioId), excetoHash ? ne(sessoes.tokenHash, excetoHash) : undefined))
+    .returning({ id: sessoes.id });
+  return apagadas.length;
+}
+
+/** Sessões ainda válidas do usuário, sem contar a de `excetoHash`. */
+export async function contarSessoes(usuarioId: number, excetoHash?: string): Promise<number> {
+  const [linha] = await db
+    .select({ n: count() })
+    .from(sessoes)
+    .where(
+      and(
+        eq(sessoes.usuarioId, usuarioId),
+        gt(sessoes.expiraEm, new Date()),
+        excetoHash ? ne(sessoes.tokenHash, excetoHash) : undefined,
+      ),
+    );
+  return linha?.n ?? 0;
+}
+
+// ---------- Redefinição de senha ----------
+
+/** Grava um link novo e invalida os anteriores ainda não usados do mesmo usuário. */
+export async function gravarTokenRedefinicao(usuarioId: number, tokenHash: string, expiraEm: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    // Limpeza oportunista: links vencidos ou usados há mais de um dia não servem para nada.
+    await tx.delete(tokensRedefinicao).where(lt(tokensRedefinicao.expiraEm, new Date(Date.now() - 24 * 60 * 60 * 1000)));
+    await tx
+      .update(tokensRedefinicao)
+      .set({ usadoEm: new Date() })
+      .where(and(eq(tokensRedefinicao.usuarioId, usuarioId), isNull(tokensRedefinicao.usadoEm)));
+    await tx.insert(tokensRedefinicao).values({ usuarioId, tokenHash, expiraEm });
+  });
+}
+
+/** Dono de um link de redefinição ainda válido (sem consumi-lo), ou null. */
+export async function usuarioDoTokenRedefinicao(tokenHash: string): Promise<Usuario | null> {
+  const [linha] = await db
+    .select({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email })
+    .from(tokensRedefinicao)
+    .innerJoin(usuarios, eq(tokensRedefinicao.usuarioId, usuarios.id))
+    .where(
+      and(
+        eq(tokensRedefinicao.tokenHash, tokenHash),
+        isNull(tokensRedefinicao.usadoEm),
+        gt(tokensRedefinicao.expiraEm, new Date()),
+      ),
+    );
+  return linha ?? null;
+}
+
+/**
+ * Marca o link como usado se ainda valer (não usado e no prazo) e devolve o id do usuário; null
+ * se não valer. Um único UPDATE, para dois pedidos simultâneos não usarem o mesmo link.
+ */
+export async function consumirTokenRedefinicao(tokenHash: string): Promise<number | null> {
+  const [linha] = await db
+    .update(tokensRedefinicao)
+    .set({ usadoEm: new Date() })
+    .where(
+      and(
+        eq(tokensRedefinicao.tokenHash, tokenHash),
+        isNull(tokensRedefinicao.usadoEm),
+        gt(tokensRedefinicao.expiraEm, new Date()),
+      ),
+    )
+    .returning({ usuarioId: tokensRedefinicao.usuarioId });
+  return linha?.usuarioId ?? null;
+}
+
+// ---------- Limite de tentativas ----------
+
+export type TipoTentativa = 'login' | 'redefinicao';
+
+export async function registrarTentativa(tipo: TipoTentativa, chaves: string[]): Promise<void> {
+  if (chaves.length === 0) return;
+  // Limpeza oportunista: nenhuma janela de contagem passa de um dia.
+  await db.delete(tentativasAuth).where(lt(tentativasAuth.criadoEm, new Date(Date.now() - 24 * 60 * 60 * 1000)));
+  await db.insert(tentativasAuth).values(chaves.map((chave) => ({ tipo, chave })));
+}
+
+/** Tentativas desde `desde`, com a mais antiga (para calcular quando o bloqueio acaba). */
+export async function contarTentativas(
+  tipo: TipoTentativa,
+  chave: string,
+  desde: Date,
+): Promise<{ total: number; maisAntiga: Date | null }> {
+  const [linha] = await db
+    .select({ total: count(), maisAntiga: sql<Date | null>`min(${tentativasAuth.criadoEm})`.mapWith(tentativasAuth.criadoEm) })
+    .from(tentativasAuth)
+    .where(and(eq(tentativasAuth.tipo, tipo), eq(tentativasAuth.chave, chave), gt(tentativasAuth.criadoEm, desde)));
+  return { total: linha?.total ?? 0, maisAntiga: linha?.maisAntiga ?? null };
+}
+
+export async function limparTentativas(tipo: TipoTentativa, chave: string): Promise<void> {
+  await db.delete(tentativasAuth).where(and(eq(tentativasAuth.tipo, tipo), eq(tentativasAuth.chave, chave)));
 }
 
 // ---------- Helpers de entrada ----------

@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { buscarApi } from '../lib/cliente';
-import { deslocarMes, formatarBRL, formatarData, nomeMes, paraNumero } from '../lib/moeda';
+import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, nomeMes, paraNumero } from '../lib/moeda';
 import Estrutura from '../components/Estrutura';
 import Aviso from '../components/Aviso';
 import { LinkBotao } from '../components/Botao';
@@ -36,19 +36,18 @@ export default function Dashboard() {
         }
         setTransacoes(data.transacoes);
         const hoje = new Date();
-        setMesSelecionado(
-          data.transacoes.length > 0
-            ? // Mês mais recente com compras (a lista vem por ordem de registro, não de data).
-              (data.transacoes as Transacao[]).reduce((maior, t) => (t.dataEmissao > maior ? t.dataEmissao : maior), '').substring(0, 7)
-            : `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`,
-        );
+        const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+        // Mês mais recente com compras (a lista vem por ordem de registro, não de data), sem passar do
+        // mês atual: uma conta de dezembro registrada em novembro não faz o painel abrir em dezembro.
+        const meses = (data.transacoes as Transacao[]).map(mesDaTransacao).sort().reverse();
+        setMesSelecionado(meses.find((m) => m <= mesAtual) ?? meses[0] ?? mesAtual);
       })
       .catch(() => setErro('Erro de conexão.'))
       .finally(() => setIsLoading(false));
   }, []);
 
   const mesesDisponiveis = useMemo(() => {
-    const meses = new Set(transacoes.map((t) => t.dataEmissao.substring(0, 7)));
+    const meses = new Set(transacoes.map(mesDaTransacao));
     return Array.from(meses).sort().reverse();
   }, [transacoes]);
 
@@ -63,7 +62,7 @@ export default function Dashboard() {
   const resumoPorMes = useMemo(() => {
     const porMes = new Map<string, { total: number; compras: number }>();
     for (const t of transacoes) {
-      const mes = t.dataEmissao.substring(0, 7);
+      const mes = mesDaTransacao(t);
       const r = porMes.get(mes) ?? { total: 0, compras: 0 };
       r.total += paraNumero(t.valorTotal);
       r.compras++;
@@ -91,7 +90,7 @@ export default function Dashboard() {
     const porFonte: Record<string, number> = {};
     const porEstabelecimento: Record<string, { valor: number; compras: number }> = {};
     for (const t of transacoes) {
-      if (!t.dataEmissao.startsWith(mesSelecionado)) continue;
+      if (mesDaTransacao(t) !== mesSelecionado) continue;
       const valor = paraNumero(t.valorTotal);
       compras++;
       total += valor;
@@ -129,7 +128,7 @@ export default function Dashboard() {
   const itensDetalhados = useMemo(() => {
     if (!categoriaDetalhe) return [];
     return transacoes
-      .filter((t) => t.dataEmissao.startsWith(mesSelecionado))
+      .filter((t) => mesDaTransacao(t) === mesSelecionado)
       .flatMap((t) =>
         (t.items ?? [])
           .filter((i) => i.categoria === categoriaDetalhe)

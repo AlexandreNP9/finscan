@@ -37,6 +37,14 @@ export function validarData(valor: unknown): string | null {
   return texto;
 }
 
+/** Aceita "" (sem mês de referência) ou "AAAA-MM". */
+export function validarMes(valor: unknown): string | null {
+  const texto = typeof valor === 'string' ? valor.trim() : '';
+  if (!texto) return null;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(texto)) throw new ErroValidacao(`Mês de referência inválido: ${texto}`);
+  return texto;
+}
+
 /** Aceita "" (sem hora), "HH:MM" ou "HH:MM:SS". */
 export function validarHora(valor: unknown): string | null {
   const texto = typeof valor === 'string' ? valor.trim() : '';

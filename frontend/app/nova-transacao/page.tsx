@@ -55,6 +55,8 @@ export default function NovaTransacao() {
   const [horaEmissao, setHoraEmissao] = useState('');
   // null = o usuário ainda não mexeu no campo; '' = escolheu "definir depois".
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
+  // null = acompanha o mês da emissão, até o usuário escolher outro.
+  const [mesReferencia, setMesReferencia] = useState<string | null>(null);
 
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [agentesCarregados, setAgentesCarregados] = useState(false);
@@ -75,6 +77,7 @@ export default function NovaTransacao() {
 
   // Com uma única fonte pagadora, ela já vem selecionada (até o usuário escolher outra coisa).
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
+  const mesEscolhido = mesReferencia || dataEmissao.substring(0, 7);
 
   const falhaCaptura = (mensagem: string) => {
     setErroCaptura(mensagem);
@@ -146,13 +149,14 @@ export default function NovaTransacao() {
     setDataEmissao('');
     setHoraEmissao('');
     setAgenteOrigem(null);
+    setMesReferencia(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const salvarTransacao = async () => {
     setIsSaving(true);
     setErroSalvar('');
-    const payload = { chaveAcesso, valorTotal, desconto, estabelecimento: estabelecimentoNota, dataEmissao, horaEmissao, agenteOrigem: agenteEscolhido, items };
+    const payload = { chaveAcesso, valorTotal, desconto, estabelecimento: estabelecimentoNota, dataEmissao, horaEmissao, mesReferencia: mesEscolhido, agenteOrigem: agenteEscolhido, items };
 
     try {
       const res = await buscarApi('/api/transacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -323,6 +327,18 @@ export default function NovaTransacao() {
                   (abre em outra aba; ao voltar, a lista é atualizada).
                 </Aviso>
               )}
+
+              <label htmlFor="mes-referencia" className="mt-6 block text-[15px] font-semibold">Conta no mês</label>
+              <input
+                id="mes-referencia"
+                type="month"
+                value={mesEscolhido}
+                onChange={e => setMesReferencia(e.target.value)}
+                aria-describedby="mes-referencia-dica"
+                className={`${campo} mt-2`}
+              />
+              <p id="mes-referencia-dica" className="mt-1.5 text-[13px] text-texto-3">Pagou antecipado ou atrasado? Escolha o mês a que a compra se refere.</p>
+
               <p className="mt-6 text-[14px] text-texto-3">Depois de salvar, os itens ficam em <strong className="font-medium text-texto-2">Categorizar</strong> para você organizar com ajuda da IA.</p>
             </div>
 

@@ -47,6 +47,8 @@ The repository layer **keeps the API contract from the JSON-file era** so pages 
 
 Relational behavior to keep in mind: deleting a category (the `/categorias` POST replaces the whole list) sets its items back to uncategorized; deleting an agent nulls `agente_id` on its transactions; deleting a transaction cascades to its items. List order of categories/agents is stored in an `ordem` column.
 
+**Reference month (accrual)**: `transacoes.mes_referencia` (`"AAAA-MM"`, API `mesReferencia`, `''` = none) lets a transaction count in another month than its `data_emissao` (e.g. December's bill paid on Nov 30). NULL = the emission month; `lerCabecalho` stores NULL when it equals that month, and a PUT without the key keeps the stored value. It is chosen when registering (`nova-transacao` and `FormularioManual`) and can be changed in `/historico` (`EditarCabecalho`, together with the payment source); the dashboard and `/historico` group by `mesDaTransacao()` (`lib/moeda.ts`) — use it instead of slicing `dataEmissao` in any month-based analysis.
+
 `frontend/data/*.json` are no longer read by the app — they are only the source for `pnpm db:seed`.
 
 Because `next.config.ts` enables `cacheComponents`, `GET` route handlers can be prerendered at build time; DB-backed `GET` handlers call `await connection()` first so the build never queries the database.

@@ -17,6 +17,8 @@ export interface Transacao {
   estabelecimento: string
   dataEmissao: string
   horaEmissao: string
+  /** Mês a que a compra se refere ("AAAA-MM"); '' = mês da emissão. Use `mesDaTransacao()`. */
+  mesReferencia: string
   agenteOrigem: string
   /** Nome de quem registrou a transação ('' se ainda não atribuída). */
   usuario: string

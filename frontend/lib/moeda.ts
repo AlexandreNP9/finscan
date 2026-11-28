@@ -26,6 +26,11 @@ export function formatarData(iso: string): string {
   return iso ? iso.split('-').reverse().join('/') : '';
 }
 
+/** Mês em que a transação conta nas análises: o de referência, se houver, senão o da emissão. */
+export function mesDaTransacao(t: { mesReferencia?: string; dataEmissao: string }): string {
+  return t.mesReferencia || t.dataEmissao.substring(0, 7);
+}
+
 /** "2026-11" → "novembro de 2026". */
 export function nomeMes(mesAno: string): string {
   const [ano, mes] = mesAno.split('-').map(Number);

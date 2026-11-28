@@ -35,6 +35,8 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
   const [favorecido, setFavorecido] = useState('');
   const [data, setData] = useState(hoje);
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
+  // null = acompanha o mês da data, até o usuário escolher outro.
+  const [mesReferencia, setMesReferencia] = useState<string | null>(null);
   const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha()]);
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
 
@@ -52,6 +54,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
 
   // Mesma regra da nota escaneada: com uma única fonte pagadora, ela já vem selecionada.
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
+  const mesEscolhido = mesReferencia || data.substring(0, 7);
 
   const total = linhas.reduce((soma, l) => soma + (paraCentavos(l.valor) ?? 0), 0);
 
@@ -102,6 +105,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       estabelecimento: favorecido.trim() || items[0].descricao,
       dataEmissao: data,
       horaEmissao: '',
+      mesReferencia: mesEscolhido,
       agenteOrigem: agenteEscolhido,
       items,
     };
@@ -155,6 +159,19 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
             className={`${campo} ${erroData ? 'border-erro' : ''}`}
           />
           {erroData && <p role="alert" className="mt-1.5 text-[13px] text-erro">Informe a data do gasto.</p>}
+        </div>
+
+        <div>
+          <label htmlFor="mes-referencia-manual" className={rotulo}>Conta no mês</label>
+          <input
+            id="mes-referencia-manual"
+            type="month"
+            value={mesEscolhido}
+            onChange={(e) => setMesReferencia(e.target.value)}
+            aria-describedby="mes-referencia-manual-dica"
+            className={campo}
+          />
+          <p id="mes-referencia-manual-dica" className="mt-1.5 text-[13px] text-texto-3">Pagou antecipado ou atrasado? Escolha o mês a que o gasto se refere.</p>
         </div>
 
         <div>

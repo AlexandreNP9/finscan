@@ -3,7 +3,7 @@
 import { Fragment, Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { buscarApi } from '../../lib/cliente';
-import { formatarBRL, formatarData, nomeMes, paraNumero } from '../../lib/moeda';
+import { formatarBRL, formatarData, mesCurto, mesDaTransacao, nomeMes, paraNumero } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { LinkBotao, Spinner } from '../../components/Botao';
@@ -84,13 +84,14 @@ function ConteudoHistorico() {
       if (soSemFonte && t.agenteOrigem) continue;
       // Busca pelo estabelecimento ou por qualquer item da compra.
       if (termo && !normalizar(t.estabelecimento).includes(termo) && !t.items.some((i) => normalizar(i.descricao).includes(termo))) continue;
-      const mes = t.dataEmissao.substring(0, 7);
+      const mes = mesDaTransacao(t);
       const g = porMes.get(mes) ?? { mes, total: 0, transacoes: [] };
       g.total += paraNumero(t.valorTotal);
       g.transacoes.push(t);
       porMes.set(mes, g);
     }
-    return Array.from(porMes.values());
+    // O mês de referência pode diferir da data, então a ordem de inserção não garante a dos meses.
+    return Array.from(porMes.values()).sort((a, b) => b.mes.localeCompare(a.mes));
   }, [transacoes, soSemFonte, termo]);
 
   const encontradas = grupos.reduce((n, g) => n + g.transacoes.length, 0);
@@ -100,12 +101,18 @@ function ConteudoHistorico() {
 
   const mostrarTodas = () => router.replace('/historico');
 
-  const aoSalvarFonte = (atualizada: Transacao) =>
+  const aoSalvarCabecalho = (atualizada: Transacao) =>
     setTransacoes((lista) => lista.map((t) => (t.id === atualizada.id ? atualizada : t)));
 
   const aoExcluir = (id: number) => {
     setTransacoes((lista) => lista.filter((t) => t.id !== id));
     setExpandidoId(null);
+  };
+
+  // "conta em dez/2026" quando a compra conta num mês diferente do da nota.
+  const contaEmOutroMes = (t: Transacao) => {
+    const mes = mesDaTransacao(t);
+    return mes === t.dataEmissao.substring(0, 7) ? '' : `conta em ${mesCurto(mes)}/${mes.substring(0, 4)}`;
   };
 
   /** "Registrado por" só interessa quando foi outra pessoa. */
@@ -176,7 +183,10 @@ function ConteudoHistorico() {
                       onClick={() => alternar(t.id)}
                       className="border-b border-linha cursor-pointer hover:bg-black/[0.02]"
                     >
-                      <td className="py-3 pr-4 w-28 text-texto-2 tabular-nums">{formatarData(t.dataEmissao)}</td>
+                      <td className="py-3 pr-4 w-28 text-texto-2 tabular-nums">
+                        {formatarData(t.dataEmissao)}
+                        {contaEmOutroMes(t) && <span className="block whitespace-nowrap text-[12px] text-texto-3">{contaEmOutroMes(t)}</span>}
+                      </td>
                       <td className="py-3 pr-4">
                         <button
                           type="button"
@@ -197,7 +207,7 @@ function ConteudoHistorico() {
                       <tr className="border-b border-linha">
                         <td></td>
                         <td colSpan={4} className="pb-4 pt-1">
-                          <EditarFonte transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarFonte} />
+                          <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
                           <TabelaItens itens={t.items} />
                           {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
                         </td>
@@ -223,12 +233,12 @@ function ConteudoHistorico() {
                       <span className="valor text-[15px] font-medium">{formatarBRL(t.valorTotal)}</span>
                     </span>
                     <span className="block text-[13px] text-texto-3 truncate">
-                      {formatarData(t.dataEmissao)}{detalhes(t) && ` · ${detalhes(t)}`}
+                      {formatarData(t.dataEmissao)}{contaEmOutroMes(t) && ` · ${contaEmOutroMes(t)}`}{detalhes(t) && ` · ${detalhes(t)}`}
                     </span>
                   </button>
                   {expandidoId === t.id && (
                     <div className="pb-4">
-                      <EditarFonte transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarFonte} />
+                      <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
                       <TabelaItens itens={t.items} />
                       {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
                     </div>
@@ -246,16 +256,26 @@ function ConteudoHistorico() {
 
 const campo = 'min-h-11 rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 text-[15px] outline-none focus:border-acao appearance-none';
 
-function EditarFonte({ transacao, agentes, aoSalvar }: { transacao: Transacao; agentes: string[]; aoSalvar: (t: Transacao) => void }) {
+/** Fonte pagadora e mês de referência de uma compra já registrada, salvos juntos. */
+function EditarCabecalho({ transacao, agentes, aoSalvar }: { transacao: Transacao; agentes: string[]; aoSalvar: (t: Transacao) => void }) {
+  const mesAtual = mesDaTransacao(transacao);
+  const mesDaNota = transacao.dataEmissao.substring(0, 7);
   const [escolhida, setEscolhida] = useState(transacao.agenteOrigem);
+  const [mes, setMes] = useState(mesAtual);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
-  const idCampo = `fonte-${transacao.id}`;
+  const idFonte = `fonte-${transacao.id}`;
+  const idMes = `mes-referencia-${transacao.id}`;
+
+  // Campo de mês apagado = volta para o mês da nota.
+  const mesEscolhido = mes || mesDaNota;
+  const alterou = escolhida !== transacao.agenteOrigem || mesEscolhido !== mesAtual;
 
   const salvar = async () => {
     setSalvando(true);
     setErro('');
-    const atualizada = { ...transacao, agenteOrigem: escolhida };
+    // Mesmo mês da nota = sem referência própria (o servidor grava null).
+    const atualizada = { ...transacao, agenteOrigem: escolhida, mesReferencia: mesEscolhido === mesDaNota ? '' : mesEscolhido };
     try {
       // O PUT substitui a transação inteira (itens ausentes seriam apagados), então vai tudo.
       const res = await buscarApi('/api/transacoes', {
@@ -281,16 +301,28 @@ function EditarFonte({ transacao, agentes, aoSalvar }: { transacao: Transacao; a
 
   return (
     <div className="mb-3">
-      <label htmlFor={idCampo} className="block text-[13px] text-texto-3">Pago com</label>
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <select id={idCampo} value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={campo}>
-            <option value="">Sem fonte pagadora</option>
-            {opcoes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
-          </select>
-          <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <div>
+          <label htmlFor={idFonte} className="block text-[13px] text-texto-3">Pago com</label>
+          <div className="relative mt-1">
+            <select id={idFonte} value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={campo}>
+              <option value="">Sem fonte pagadora</option>
+              {opcoes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
+            </select>
+            <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+          </div>
         </div>
-        {escolhida !== transacao.agenteOrigem && (
+        <div>
+          <label htmlFor={idMes} className="block text-[13px] text-texto-3">Conta no mês</label>
+          <input
+            id={idMes}
+            type="month"
+            value={mes}
+            onChange={(e) => setMes(e.target.value)}
+            className="mt-1 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
+          />
+        </div>
+        {alterou && (
           <Botao onClick={salvar} disabled={salvando}>
             {salvando ? <><Spinner /> Salvando…</> : 'Salvar'}
           </Botao>

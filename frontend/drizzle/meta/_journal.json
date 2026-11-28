@@ -43,6 +43,13 @@
       "when": 1795666232023,
       "tag": "0005_grupo_ativo_sessao",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795894701116,
+      "tag": "0006_mes_referencia",
+      "breakpoints": true
     }
   ]
 }

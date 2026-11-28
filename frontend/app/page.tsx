@@ -3,26 +3,46 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { buscarApi } from '../lib/cliente';
-import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, nomeMes, paraNumero } from '../lib/moeda';
+import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, paraNumero } from '../lib/moeda';
+import { diasDecorridos, mesFinal, noPeriodo, periodoAnterior, rotuloComparacao, rotuloPeriodo, type Periodo } from '../lib/periodo';
+import {
+  agruparProdutos,
+  maioresCompras,
+  porDiaDaSemana,
+  porFaixaDeHorario,
+  produtosMaiorGasto,
+  produtosRecorrentes,
+  resumir,
+  SEM_ESTABELECIMENTO,
+  variacoesDePreco,
+} from '../lib/analises';
 import Estrutura from '../components/Estrutura';
 import Aviso from '../components/Aviso';
 import { LinkBotao } from '../components/Botao';
-import { ChevronIcon, CloseIcon } from '../components/icons';
+import { CloseIcon } from '../components/icons';
 import type { Transacao } from '../types';
 import EvolucaoMensal, { type PontoMes } from '../components/painel/EvolucaoMensal';
 import RankingBarras from '../components/painel/RankingBarras';
+import SeletorPeriodo from '../components/painel/SeletorPeriodo';
+import VariacaoPrecos from '../components/painel/VariacaoPrecos';
+import QuandoGasta from '../components/painel/QuandoGasta';
 import { podeRegistrarNo, useContexto } from '../lib/contexto-cliente';
 
 const MAX_CATEGORIAS = 5;
 const MAX_ESTABELECIMENTOS = 5;
+const MAX_PRODUTOS = 5;
 const MESES_EVOLUCAO = 6;
-const SEM_FONTE = 'Sem fonte pagadora';
+
+const quantidade = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+/** 2.5 + "KG" → "2,5 kg". */
+const formatarQtd = (qtd: number, un: string) => `${quantidade.format(qtd)}${un ? ` ${un.toLowerCase()}` : ''}`;
 
 export default function Dashboard() {
   const [transacoes, setTransacoes] = useState<Transacao[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [erro, setErro] = useState('');
-  const [mesSelecionado, setMesSelecionado] = useState('');
+  const [periodo, setPeriodo] = useState<Periodo | null>(null);
   const [categoriaDetalhe, setCategoriaDetalhe] = useState<string | null>(null);
   const podeRegistrar = podeRegistrarNo(useContexto());
 
@@ -40,7 +60,7 @@ export default function Dashboard() {
         // Mês mais recente com compras (a lista vem por ordem de registro, não de data), sem passar do
         // mês atual: uma conta de dezembro registrada em novembro não faz o painel abrir em dezembro.
         const meses = (data.transacoes as Transacao[]).map(mesDaTransacao).sort().reverse();
-        setMesSelecionado(meses.find((m) => m <= mesAtual) ?? meses[0] ?? mesAtual);
+        setPeriodo({ tipo: 'mes', mes: meses.find((m) => m <= mesAtual) ?? meses[0] ?? mesAtual });
       })
       .catch(() => setErro('Erro de conexão.'))
       .finally(() => setIsLoading(false));
@@ -71,71 +91,50 @@ export default function Dashboard() {
     return porMes;
   }, [transacoes]);
 
-  // Meses corridos terminando no selecionado (meses sem compra entram com zero).
-  const evolucao: PontoMes[] = mesSelecionado
-    ? Array.from({ length: MESES_EVOLUCAO }, (_, i) => deslocarMes(mesSelecionado, i - (MESES_EVOLUCAO - 1))).map((mes) => ({
+  const doPeriodo = useMemo(() => (periodo ? transacoes.filter((t) => noPeriodo(t, periodo)) : []), [transacoes, periodo]);
+  const totalAnterior = useMemo(() => {
+    if (!periodo) return 0;
+    const anterior = periodoAnterior(periodo);
+    return transacoes.filter((t) => noPeriodo(t, anterior)).reduce((s, t) => s + paraNumero(t.valorTotal), 0);
+  }, [transacoes, periodo]);
+
+  // Meses corridos terminando no mês do período (meses sem compra entram com zero).
+  const ultimoMes = periodo ? mesFinal(periodo) : '';
+  const evolucao: PontoMes[] = ultimoMes
+    ? Array.from({ length: MESES_EVOLUCAO }, (_, i) => deslocarMes(ultimoMes, i - (MESES_EVOLUCAO - 1))).map((mes) => ({
         mes,
         ...(resumoPorMes.get(mes) ?? { total: 0, compras: 0 }),
       }))
     : [];
-  const mesAnterior = mesSelecionado ? deslocarMes(mesSelecionado, -1) : '';
-  const totalAnterior = resumoPorMes.get(mesAnterior)?.total ?? 0;
 
-  const { totalMes, qtdCompras, categorias, semCategoria, fontes, estabelecimentos, maiorCompra } = useMemo(() => {
-    let total = 0;
-    let compras = 0;
-    let semCat = 0;
-    let maior: Transacao | null = null;
-    const porCategoria: Record<string, number> = {};
-    const porFonte: Record<string, number> = {};
-    const porEstabelecimento: Record<string, { valor: number; compras: number }> = {};
-    for (const t of transacoes) {
-      if (mesDaTransacao(t) !== mesSelecionado) continue;
-      const valor = paraNumero(t.valorTotal);
-      compras++;
-      total += valor;
-      if (!maior || valor > paraNumero(maior.valorTotal)) maior = t;
-      const fonte = t.agenteOrigem || SEM_FONTE;
-      porFonte[fonte] = (porFonte[fonte] || 0) + valor;
-      const nomeEst = t.estabelecimento || 'Estabelecimento desconhecido';
-      const est = porEstabelecimento[nomeEst] ?? { valor: 0, compras: 0 };
-      est.valor += valor;
-      est.compras++;
-      porEstabelecimento[nomeEst] = est;
-      for (const item of t.items ?? []) {
-        if (item.categoria) porCategoria[item.categoria] = (porCategoria[item.categoria] || 0) + paraNumero(item.vlTotal);
-        else semCat += paraNumero(item.vlTotal);
-      }
-    }
-    const ordenar = (r: Record<string, number>) =>
-      Object.entries(r).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor);
-    return {
-      totalMes: total,
-      qtdCompras: compras,
-      categorias: ordenar(porCategoria),
-      semCategoria: semCat,
-      fontes: ordenar(porFonte),
-      estabelecimentos: Object.entries(porEstabelecimento)
-        .map(([nome, e]) => ({ nome, valor: e.valor, compras: e.compras }))
-        .sort((a, b) => b.valor - a.valor),
-      maiorCompra: maior as Transacao | null,
-    };
-  }, [transacoes, mesSelecionado]);
+  const resumo = useMemo(() => resumir(doPeriodo), [doPeriodo]);
+  const { total: totalPeriodo, compras: qtdCompras, categorias, semCategoria, fontes, estabelecimentos, maiorCompra } = resumo;
+  const produtos = useMemo(() => agruparProdutos(doPeriodo), [doPeriodo]);
+  const recorrentes = useMemo(() => produtosRecorrentes(produtos, MAX_PRODUTOS), [produtos]);
+  const maiorGasto = useMemo(() => produtosMaiorGasto(produtos, MAX_PRODUTOS), [produtos]);
+  const variacoes = useMemo(() => variacoesDePreco(produtos, MAX_PRODUTOS), [produtos]);
+  const maioresDoPeriodo = useMemo(() => maioresCompras(doPeriodo, MAX_PRODUTOS), [doPeriodo]);
+  const frequentados = useMemo(
+    () => [...estabelecimentos].sort((a, b) => b.compras - a.compras || b.valor - a.valor).slice(0, MAX_ESTABELECIMENTOS),
+    [estabelecimentos],
+  );
+  const dias = useMemo(() => porDiaDaSemana(doPeriodo), [doPeriodo]);
+  const horarios = useMemo(() => porFaixaDeHorario(doPeriodo), [doPeriodo]);
+  const diasNoPeriodo = periodo ? diasDecorridos(periodo) : 0;
 
   const visiveis = categorias.slice(0, MAX_CATEGORIAS);
   const restante = categorias.slice(MAX_CATEGORIAS).reduce((s, c) => s + c.valor, 0);
 
   const itensDetalhados = useMemo(() => {
     if (!categoriaDetalhe) return [];
-    return transacoes
-      .filter((t) => mesDaTransacao(t) === mesSelecionado)
+    return doPeriodo
       .flatMap((t) =>
         (t.items ?? [])
           .filter((i) => i.categoria === categoriaDetalhe)
           .map((i) => ({ chave: `${t.id}-${i.id}`, descricao: i.descricao, valor: paraNumero(i.vlTotal), data: t.dataEmissao, estabelecimento: t.estabelecimento })),
       )
       .sort((a, b) => b.valor - a.valor);
-  }, [transacoes, mesSelecionado, categoriaDetalhe]);
+  }, [doPeriodo, categoriaDetalhe]);
 
   const totalDetalhe = itensDetalhados.reduce((s, i) => s + i.valor, 0);
 
@@ -185,41 +184,31 @@ export default function Dashboard() {
 
   return (
     <Estrutura pendentes={pendentes}>
-      <section aria-labelledby="titulo-mes">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 id="titulo-mes" className="text-[15px] text-texto-2">Gastos em</h1>
-          <div className="relative">
-            <select
-              value={mesSelecionado}
-              onChange={(e) => setMesSelecionado(e.target.value)}
-              aria-label="Mês"
-              className="appearance-none bg-transparent pr-6 text-[15px] font-semibold text-texto cursor-pointer outline-none"
-            >
-              {mesesDisponiveis.map((mes) => (
-                <option key={mes} value={mes}>{nomeMes(mes)}</option>
-              ))}
-            </select>
-            <ChevronIcon className="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-          </div>
-        </div>
-        <p className="mt-1 text-[36px] md:text-[48px] font-semibold tracking-tight leading-tight">{formatarBRL(totalMes)}</p>
-        <Variacao atual={totalMes} anterior={totalAnterior} mesAnterior={mesAnterior} />
+      <section aria-labelledby="titulo-periodo">
+        {periodo && <SeletorPeriodo periodo={periodo} meses={mesesDisponiveis} aoMudar={setPeriodo} />}
+        <p className="mt-1 text-[36px] md:text-[48px] font-semibold tracking-tight leading-tight">{formatarBRL(totalPeriodo)}</p>
+        {periodo && <Variacao atual={totalPeriodo} anterior={totalAnterior} comparacao={rotuloComparacao(periodo)} />}
 
-        <dl className="mt-6 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4 md:max-w-2xl">
+        <dl className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 md:max-w-3xl">
           <div>
             <dt className="text-[13px] text-texto-3">Compras</dt>
             <dd className="text-[20px] font-semibold">{qtdCompras}</dd>
           </div>
           <div>
             <dt className="text-[13px] text-texto-3">Gasto médio por compra</dt>
-            <dd className="text-[20px] font-semibold">{formatarBRL(qtdCompras ? totalMes / qtdCompras : 0)}</dd>
+            <dd className="text-[20px] font-semibold">{formatarBRL(qtdCompras ? totalPeriodo / qtdCompras : 0)}</dd>
+          </div>
+          <div>
+            <dt className="text-[13px] text-texto-3">Média por dia</dt>
+            <dd className="text-[20px] font-semibold">{diasNoPeriodo > 0 ? formatarBRL(totalPeriodo / diasNoPeriodo) : '—'}</dd>
+            {diasNoPeriodo > 0 && <dd className="text-[13px] text-texto-3">{plural(diasNoPeriodo, 'dia', 'dias')}</dd>}
           </div>
           {maiorCompra && (
-            <div className="col-span-2 sm:col-span-1 min-w-0">
+            <div className="min-w-0">
               <dt className="text-[13px] text-texto-3">Maior compra</dt>
               <dd className="text-[20px] font-semibold">{formatarBRL(maiorCompra.valorTotal)}</dd>
               <dd className="truncate text-[13px] text-texto-3">
-                {maiorCompra.estabelecimento || 'Estabelecimento desconhecido'} · {formatarData(maiorCompra.dataEmissao)}
+                {maiorCompra.estabelecimento || SEM_ESTABELECIMENTO} · {formatarData(maiorCompra.dataEmissao)}
               </dd>
             </div>
           )}
@@ -247,9 +236,9 @@ export default function Dashboard() {
       <div className="mt-10 md:max-w-2xl">
         <EvolucaoMensal
           pontos={evolucao}
-          selecionado={mesSelecionado}
+          selecionado={periodo?.tipo === 'mes' ? periodo.mes : ''}
           podeSelecionar={(mes) => mesesDisponiveis.includes(mes)}
-          aoSelecionar={setMesSelecionado}
+          aoSelecionar={(mes) => setPeriodo({ tipo: 'mes', mes })}
         />
       </div>
 
@@ -257,8 +246,8 @@ export default function Dashboard() {
         <RankingBarras
           id="titulo-categorias"
           titulo="Por categoria"
-          total={totalMes}
-          vazio="Nenhum item categorizado neste mês."
+          total={totalPeriodo}
+          vazio="Nenhum item categorizado neste período."
           linhas={visiveis.map((c) => ({ ...c, aoClicar: () => setCategoriaDetalhe(c.nome) }))}
           rodape={[
             { nome: `Outras ${categorias.length - MAX_CATEGORIAS} categorias`, valor: restante },
@@ -269,22 +258,82 @@ export default function Dashboard() {
         <RankingBarras
           id="titulo-fontes"
           titulo="Por fonte pagadora"
-          total={totalMes}
-          vazio="Nenhuma compra neste mês."
+          total={totalPeriodo}
+          vazio="Nenhuma compra neste período."
           linhas={fontes}
         />
 
         <RankingBarras
           id="titulo-estabelecimentos"
           titulo="Onde você mais gasta"
-          total={totalMes}
-          vazio="Nenhuma compra neste mês."
+          total={totalPeriodo}
+          vazio="Nenhuma compra neste período."
           linhas={estabelecimentos.slice(0, MAX_ESTABELECIMENTOS).map((e) => ({
             nome: e.nome,
             valor: e.valor,
-            detalhe: `${e.compras} ${e.compras === 1 ? 'compra' : 'compras'}`,
+            detalhe: plural(e.compras, 'compra', 'compras'),
           }))}
         />
+
+        <RankingBarras
+          id="titulo-frequentados"
+          titulo="Onde você mais compra"
+          total={qtdCompras}
+          vazio="Nenhuma compra neste período."
+          formatar={(n) => plural(n, 'visita', 'visitas')}
+          sufixoPct="das compras"
+          linhas={frequentados.map((e) => ({ nome: e.nome, valor: e.compras, detalhe: formatarBRL(e.valor) }))}
+        />
+      </div>
+
+      <h2 className="mt-14 text-[20px] font-semibold tracking-tight">Produtos</h2>
+      <div className="mt-4 grid gap-10 lg:grid-cols-2 lg:gap-x-12">
+        <RankingBarras
+          id="titulo-recorrentes"
+          titulo="Mais recorrentes"
+          total={qtdCompras}
+          vazio="Nenhum produto se repetiu em mais de uma compra neste período."
+          formatar={(n) => plural(n, 'compra', 'compras')}
+          sufixoPct="das compras"
+          linhas={recorrentes.map((p) => ({
+            chave: `${p.nome}|${p.un}`,
+            nome: p.nome,
+            valor: p.compras,
+            detalhe: `${formatarQtd(p.quantidade, p.un)} · ${formatarBRL(p.valor)}`,
+          }))}
+        />
+
+        <RankingBarras
+          id="titulo-maior-gasto"
+          titulo="Maior gasto por produto"
+          total={totalPeriodo}
+          vazio="Nenhum item neste período."
+          linhas={maiorGasto.map((p) => ({
+            chave: `${p.nome}|${p.un}`,
+            nome: p.nome,
+            valor: p.valor,
+            detalhe: `${formatarQtd(p.quantidade, p.un)} · ${plural(p.compras, 'compra', 'compras')}`,
+          }))}
+        />
+
+        <RankingBarras
+          id="titulo-maiores-compras"
+          titulo="Maiores compras"
+          total={totalPeriodo}
+          vazio="Nenhuma compra neste período."
+          linhas={maioresDoPeriodo.map((t) => ({
+            chave: String(t.id),
+            nome: t.estabelecimento || SEM_ESTABELECIMENTO,
+            valor: paraNumero(t.valorTotal),
+            detalhe: `${formatarData(t.dataEmissao)}${t.items?.length ? ` · ${plural(t.items.length, 'item', 'itens')}` : ''}`,
+          }))}
+        />
+
+        <VariacaoPrecos variacoes={variacoes} />
+      </div>
+
+      <div className="mt-14 md:max-w-2xl">
+        <QuandoGasta dias={dias} faixas={horarios.faixas} semHorario={horarios.semHorario} total={totalPeriodo} />
       </div>
 
       <Link href="/historico" className="mt-6 inline-flex min-h-11 items-center text-[15px] font-medium text-acao hover:underline underline-offset-2">
@@ -306,7 +355,7 @@ export default function Dashboard() {
             <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3 border-b border-linha">
               <div>
                 <h2 id="titulo-detalhe" className="text-[17px] font-semibold">{categoriaDetalhe}</h2>
-                <p className="text-[14px] text-texto-3">{nomeMes(mesSelecionado)} · <span className="tabular-nums">{formatarBRL(totalDetalhe)}</span></p>
+                <p className="text-[14px] text-texto-3">{periodo && rotuloPeriodo(periodo)} · <span className="tabular-nums">{formatarBRL(totalDetalhe)}</span></p>
               </div>
               <button
                 type="button"
@@ -336,21 +385,20 @@ export default function Dashboard() {
 }
 
 /** "↑ 12% (R$ 120,00 a mais) que em outubro". Neutro: gastar mais não é bom nem ruim por si só. */
-function Variacao({ atual, anterior, mesAnterior }: { atual: number; anterior: number; mesAnterior: string }) {
-  const nome = nomeMes(mesAnterior).replace(/ de \d{4}$/, '');
+function Variacao({ atual, anterior, comparacao }: { atual: number; anterior: number; comparacao: string }) {
   if (anterior <= 0) {
-    return <p className="text-[14px] text-texto-3">Sem compras em {nome} para comparar.</p>;
+    return <p className="text-[14px] text-texto-3">Sem compras {comparacao} para comparar.</p>;
   }
   const diferenca = atual - anterior;
   const pct = Math.round((Math.abs(diferenca) / anterior) * 100);
   if (Math.abs(diferenca) < 0.005) {
-    return <p className="text-[14px] text-texto-2">Igual a {nome}.</p>;
+    return <p className="text-[14px] text-texto-2">Igual ao gasto {comparacao}.</p>;
   }
   const subiu = diferenca > 0;
   return (
     <p className="text-[14px] text-texto-2">
       <span aria-hidden>{subiu ? '↑' : '↓'} </span>
-      <span className="font-medium">{pct}%</span> ({formatarBRL(Math.abs(diferenca))} a {subiu ? 'mais' : 'menos'}) que em {nome}
+      <span className="font-medium">{pct}%</span> ({formatarBRL(Math.abs(diferenca))} a {subiu ? 'mais' : 'menos'}) que {comparacao}
     </p>
   );
 }

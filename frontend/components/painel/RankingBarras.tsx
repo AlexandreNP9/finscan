@@ -1,6 +1,8 @@
 import { formatarBRL } from '../../lib/moeda';
 
 export type LinhaRanking = {
+  /** Chave da linha quando o nome pode se repetir (ex.: duas compras no mesmo lugar). */
+  chave?: string;
   nome: string;
   valor: number;
   /** Texto secundário sob o nome (ex.: "3 compras"). */
@@ -18,13 +20,17 @@ type Props = {
   vazio: string;
   /** Linhas de resumo no fim, sem barra (ex.: "Outras 4 categorias"). */
   rodape?: { nome: string; valor: number }[];
+  /** Como escrever o valor; padrão R$ (para contagens: "3 visitas"). */
+  formatar?: (valor: number) => string;
+  /** Texto depois do percentual (ex.: "das compras"); padrão nenhum. */
+  sufixoPct?: string;
 };
 
 /**
  * Barras horizontais ordenadas (maior primeiro), uma cor só: comparar partes de um total.
  * Cada linha traz nome, valor e participação no total escritos, então a barra só reforça.
  */
-export default function RankingBarras({ id, titulo, linhas, total, vazio, rodape = [] }: Props) {
+export default function RankingBarras({ id, titulo, linhas, total, vazio, rodape = [], formatar = formatarBRL, sufixoPct = '' }: Props) {
   const maior = linhas[0]?.valor || 1;
   const pct = (v: number) => {
     const p = total > 0 ? (v / total) * 100 : 0;
@@ -47,8 +53,8 @@ export default function RankingBarras({ id, titulo, linhas, total, vazio, rodape
                     {l.detalhe && <span className="block text-[13px] text-texto-3">{l.detalhe}</span>}
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="valor block text-[15px] font-medium">{formatarBRL(l.valor)}</span>
-                    <span className="block text-[13px] text-texto-3 tabular-nums">{pct(l.valor)}%</span>
+                    <span className="valor block text-[15px] font-medium">{formatar(l.valor)}</span>
+                    <span className="block text-[13px] text-texto-3 tabular-nums">{pct(l.valor)}%{sufixoPct && ` ${sufixoPct}`}</span>
                   </span>
                 </span>
                 <span className="mt-2 block h-1.5 rounded-full bg-linha" aria-hidden>
@@ -57,7 +63,7 @@ export default function RankingBarras({ id, titulo, linhas, total, vazio, rodape
               </>
             );
             return (
-              <li key={l.nome}>
+              <li key={l.chave ?? l.nome}>
                 {l.aoClicar ? (
                   <button type="button" onClick={l.aoClicar} className="group w-full py-3 text-left">{conteudo}</button>
                 ) : (
@@ -69,7 +75,7 @@ export default function RankingBarras({ id, titulo, linhas, total, vazio, rodape
           {rodape.filter((r) => r.valor > 0).map((r) => (
             <li key={r.nome} className="py-3 flex justify-between gap-4 text-[14px] text-texto-3">
               <span>{r.nome}</span>
-              <span className="valor">{formatarBRL(r.valor)}</span>
+              <span className="valor">{formatar(r.valor)}</span>
             </li>
           ))}
         </ul>

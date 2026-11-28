@@ -47,8 +47,14 @@ function ConteudoHistorico() {
   // Grupo só para consulta (finalizado ou de quem saiu): nada pode ser excluído.
   const somenteLeitura = contexto?.contexto.tipo === 'grupo' && contexto.contexto.somenteLeitura;
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
+  const [listaCategorias, setListaCategorias] = useState<string[]>([]);
 
   useEffect(() => {
+    buscarApi('/api/categorias')
+      .then((res) => res.json())
+      .then((data) => data.sucesso && setListaCategorias(data.categorias))
+      .catch(() => {});
+
     buscarApi('/api/agentes')
       .then((res) => res.json())
       .then((data) => data.sucesso && setListaAgentes(data.agentes))
@@ -208,7 +214,7 @@ function ConteudoHistorico() {
                         <td></td>
                         <td colSpan={4} className="pb-4 pt-1">
                           <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
-                          <TabelaItens itens={t.items} />
+                          <TabelaItens transacao={t} categorias={listaCategorias} editavel={!somenteLeitura} aoSalvar={aoSalvarCabecalho} />
                           {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
                         </td>
                       </tr>
@@ -239,7 +245,7 @@ function ConteudoHistorico() {
                   {expandidoId === t.id && (
                     <div className="pb-4">
                       <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
-                      <TabelaItens itens={t.items} />
+                      <TabelaItens transacao={t} categorias={listaCategorias} editavel={!somenteLeitura} aoSalvar={aoSalvarCabecalho} />
                       {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
                     </div>
                   )}
@@ -254,7 +260,8 @@ function ConteudoHistorico() {
   );
 }
 
-const campo = 'min-h-11 rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 text-[15px] outline-none focus:border-acao appearance-none';
+const campoBase = 'rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 outline-none focus:border-acao appearance-none';
+const campo = `min-h-11 text-[15px] ${campoBase}`;
 
 /** Fonte pagadora e mês de referência de uma compra já registrada, salvos juntos. */
 function EditarCabecalho({ transacao, agentes, aoSalvar }: { transacao: Transacao; agentes: string[]; aoSalvar: (t: Transacao) => void }) {
@@ -392,35 +399,143 @@ function ExcluirTransacao({ transacao, aoExcluir }: { transacao: Transacao; aoEx
   );
 }
 
-function TabelaItens({ itens }: { itens: Item[] }) {
+/** Itens da compra; a categoria de cada um pode ser trocada e salva de uma vez. */
+function TabelaItens({
+  transacao,
+  categorias,
+  editavel,
+  aoSalvar,
+}: {
+  transacao: Transacao;
+  categorias: string[];
+  editavel: boolean;
+  aoSalvar: (t: Transacao) => void;
+}) {
+  const itens = transacao.items;
+  const originais = () => Object.fromEntries(itens.map((i) => [i.id, i.categoria]));
+  const [escolhidas, setEscolhidas] = useState<Record<number, string>>(originais);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  // A página monta esta tabela duas vezes (desktop e mobile): quando uma salva, a outra
+  // recebe os itens novos e precisa descartar as escolhas antigas.
+  const [itensBase, setItensBase] = useState(itens);
+  if (itensBase !== itens) {
+    setItensBase(itens);
+    setEscolhidas(originais());
+  }
+
+  const alterou = itens.some((i) => (escolhidas[i.id] ?? i.categoria) !== i.categoria);
+  const podeEditar = editavel && categorias.length > 0;
+
+  const escolher = (id: number, categoria: string) => setEscolhidas((atual) => ({ ...atual, [id]: categoria }));
+  const aplicarATodos = (categoria: string) =>
+    categoria && setEscolhidas(Object.fromEntries(itens.map((i) => [i.id, categoria])));
+  const descartar = () => { setEscolhidas(originais()); setErro(''); };
+
+  const salvar = async () => {
+    setSalvando(true);
+    setErro('');
+    const atualizada = { ...transacao, items: itens.map((i) => ({ ...i, categoria: escolhidas[i.id] ?? i.categoria })) };
+    try {
+      // O PUT substitui a transação inteira (itens ausentes seriam apagados), então vai tudo.
+      const res = await buscarApi('/api/transacoes', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(atualizada),
+      });
+      if (res.ok) {
+        aoSalvar(atualizada);
+      } else {
+        const data = await res.json().catch(() => null);
+        setErro(data?.erro || 'Não foi possível salvar.');
+      }
+    } catch {
+      setErro('Erro de conexão.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  /** Categoria excluída não existe mais (o item volta a "sem categoria"), mas garante a opção atual. */
+  const opcoesPara = (atual: string) => (atual && !categorias.includes(atual) ? [atual, ...categorias] : categorias);
+
+  const seletor = (item: Item) => {
+    const valor = escolhidas[item.id] ?? item.categoria;
+    return (
+      <div className="relative">
+        <select
+          aria-label={`Categoria de ${item.descricao}`}
+          value={valor}
+          onChange={(e) => escolher(item.id, e.target.value)}
+          className={`min-h-9 ${campoBase} w-full text-[14px] ${valor ? '' : 'text-alerta'}`}
+        >
+          <option value="">Sem categoria</option>
+          {opcoesPara(valor).map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+      </div>
+    );
+  };
+
   return (
-    <div className="overflow-x-auto rounded-lg bg-black/[0.03] px-3">
-      <table className="w-full text-[14px]">
-        <thead>
-          <tr className="text-[13px] text-texto-3 text-left">
-            <th className="py-2 pr-3 font-medium">Item</th>
-            <th className="py-2 pr-3 font-medium hidden sm:table-cell">Categoria</th>
-            <th className="py-2 font-medium text-right">Total</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-linha">
-          {itens.map((item) => (
-            <tr key={item.id}>
-              <td className="py-2 pr-3">
-                <span className="block">{item.descricao}</span>
-                <span className="block text-[13px] text-texto-3 tabular-nums">
-                  {item.qtd} {item.un} × {formatarBRL(item.vlUnit)}
-                  <span className="sm:hidden">{item.categoria ? ` · ${item.categoria}` : ''}</span>
-                </span>
-              </td>
-              <td className="py-2 pr-3 hidden sm:table-cell text-texto-2">
-                {item.categoria || <span className="text-alerta">Sem categoria</span>}
-              </td>
-              <td className="py-2 valor align-top">{formatarBRL(item.vlTotal)}</td>
+    <div>
+      {podeEditar && itens.length > 1 && (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <label htmlFor={`todos-${transacao.id}`} className="text-[13px] text-texto-3">Todos os itens:</label>
+          <div className="relative">
+            <select
+              id={`todos-${transacao.id}`}
+              value=""
+              onChange={(e) => aplicarATodos(e.target.value)}
+              className={`min-h-9 ${campoBase} text-[14px]`}
+            >
+              <option value="">Escolher categoria…</option>
+              {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+          </div>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-lg bg-black/[0.03] px-3">
+        <table className="w-full text-[14px]">
+          <thead>
+            <tr className="text-[13px] text-texto-3 text-left">
+              <th className="py-2 pr-3 font-medium">Item</th>
+              <th className="py-2 pr-3 font-medium hidden sm:table-cell">Categoria</th>
+              <th className="py-2 font-medium text-right">Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-linha">
+            {itens.map((item) => (
+              <tr key={item.id}>
+                <td className="py-2 pr-3">
+                  <span className="block">{item.descricao}</span>
+                  <span className="block text-[13px] text-texto-3 tabular-nums">
+                    {item.qtd} {item.un} × {formatarBRL(item.vlUnit)}
+                    {!podeEditar && <span className="sm:hidden">{item.categoria ? ` · ${item.categoria}` : ''}</span>}
+                  </span>
+                  {podeEditar && <div className="mt-1 sm:hidden">{seletor(item)}</div>}
+                </td>
+                <td className="py-2 pr-3 hidden sm:table-cell text-texto-2 sm:min-w-44">
+                  {podeEditar ? seletor(item) : item.categoria || <span className="text-alerta">Sem categoria</span>}
+                </td>
+                <td className="py-2 valor align-top">{formatarBRL(item.vlTotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {alterou && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Botao onClick={salvar} disabled={salvando}>
+            {salvando ? <><Spinner /> Salvando…</> : 'Salvar categorias'}
+          </Botao>
+          <Botao variante="secundario" onClick={descartar} disabled={salvando}>
+            Descartar
+          </Botao>
+        </div>
+      )}
+      {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}
     </div>
   );
 }

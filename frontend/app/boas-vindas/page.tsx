@@ -9,7 +9,7 @@ import { SUGESTOES_AGENTES } from '../../lib/sugestoes';
 /**
  * Onboarding mostrado logo depois do cadastro (FormularioAuth redireciona para cá).
  * Não guarda estado no banco: as categorias padrão já foram criadas no cadastro e, se o usuário
- * pular as fontes pagadoras, a tela de nova compra continua avisando com link para /agentes.
+ * pular as contas, a tela de nova compra continua avisando com link para /agentes.
  */
 export default function BoasVindas() {
   const [etapa, setEtapa] = useState<1 | 2>(1);
@@ -121,7 +121,7 @@ function EtapaAgentes() {
     <section className="mt-6">
       <h1 className="text-[24px] font-semibold tracking-tight">De onde sai o dinheiro?</h1>
       <p className="mt-2 text-texto-2">
-        Cadastre pelo menos uma fonte pagadora: uma conta, um cartão ou dinheiro. Você escolhe uma delas ao registrar cada compra.
+        Cadastre pelo menos uma conta: conta do banco, cartão ou dinheiro. Você escolhe uma delas ao registrar cada compra ou entrada.
       </p>
 
       {lista.erroCarregar && <Aviso tipo="erro" className="mt-4">{lista.erroCarregar}</Aviso>}
@@ -131,7 +131,7 @@ function EtapaAgentes() {
           <EditorLista
             itens={lista.itens}
             onChange={(novos) => { lista.setItens(novos); setErro(''); }}
-            rotulo="Nome da fonte pagadora"
+            rotulo="Nome da conta"
             placeholder="Ex.: Cartão Inter"
             sugestoes={SUGESTOES_AGENTES}
             vazio="Toque numa sugestão ou digite um nome."

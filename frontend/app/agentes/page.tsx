@@ -6,12 +6,12 @@ export default function GerenciarAgentes() {
   return (
     <PaginaLista
       chave="agentes"
-      titulo="Fontes pagadoras"
+      titulo="Contas"
       descricao="Contas, cartões e carteiras de onde sai o dinheiro das suas compras e onde caem as suas entradas. Informe o saldo de cada uma para acompanhar quanto há nela."
-      rotulo="Nova fonte pagadora"
+      rotulo="Nova conta"
       placeholder="Ex.: Cartão Inter"
       sugestoes={SUGESTOES_AGENTES}
-      vazio="Nenhuma fonte pagadora cadastrada."
+      vazio="Nenhuma conta cadastrada."
     >
       <SaldosContas />
     </PaginaLista>

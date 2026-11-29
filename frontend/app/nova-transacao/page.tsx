@@ -10,8 +10,9 @@ import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
-import Botao, { LinkBotao, Spinner } from '../../components/Botao';
-import FormularioManual from './FormularioManual';
+import Botao, { Spinner } from '../../components/Botao';
+import { OPCOES_REGISTRAR } from '../../components/MenuRegistrar';
+import Link from 'next/link';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 
 type DadosExtraidos = {
@@ -31,8 +32,6 @@ export default function NovaTransacao() {
   const router = useRouter();
   const dadosContexto = useContexto();
   const [etapa, setEtapa] = useState<1 | 2>(1);
-  // Gasto sem nota fiscal: substitui as duas etapas por um formulário único.
-  const [modoManual, setModoManual] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [isPastingHtml, setIsPastingHtml] = useState(false);
   const [htmlInput, setHtmlInput] = useState('');
@@ -69,13 +68,13 @@ export default function NovaTransacao() {
       }).catch(() => setAgentesCarregados(true));
     };
     carregarAgentes();
-    // O aviso de "nenhuma fonte pagadora" abre /agentes em outra aba; ao voltar, a lista é
+    // O aviso de "nenhuma conta" abre /agentes em outra aba; ao voltar, a lista é
     // recarregada sem perder a nota já lida nesta tela.
     window.addEventListener('focus', carregarAgentes);
     return () => window.removeEventListener('focus', carregarAgentes);
   }, []);
 
-  // Com uma única fonte pagadora, ela já vem selecionada (até o usuário escolher outra coisa).
+  // Com uma única conta, ela já vem selecionada (até o usuário escolher outra coisa).
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
   const mesEscolhido = mesReferencia || dataEmissao.substring(0, 7);
 
@@ -133,7 +132,6 @@ export default function NovaTransacao() {
 
   const limparFormulario = () => {
     setEtapa(1);
-    setModoManual(false);
     setIsScanning(false);
     setIsPastingHtml(false);
     setHtmlInput('');
@@ -184,11 +182,6 @@ export default function NovaTransacao() {
     reader.readAsText(file);
   };
 
-  const aoSalvarManual = () => {
-    limparFormulario();
-    router.push('/');
-  };
-
   // Link direto para cá num grupo em que não pode registrar: explica em vez de deixar falhar ao salvar.
   if (!podeRegistrarNo(dadosContexto)) {
     return (
@@ -201,19 +194,6 @@ export default function NovaTransacao() {
               : 'Você não tem permissão para registrar compras neste grupo. Peça ao host.'}
           </Aviso>
         </div>
-      </Estrutura>
-    );
-  }
-
-  if (modoManual) {
-    return (
-      <Estrutura semNavInferior>
-        <FormularioManual
-          listaAgentes={listaAgentes}
-          agentesCarregados={agentesCarregados}
-          aoVoltar={() => setModoManual(false)}
-          aoSalvar={aoSalvarManual}
-        />
       </Estrutura>
     );
   }
@@ -269,29 +249,23 @@ export default function NovaTransacao() {
             </div>
           )}
 
-          <div className="mt-8 pt-6 border-t border-linha">
-            <h2 className="text-[15px] font-semibold">Gasto sem nota fiscal?</h2>
-            <p className="mt-1 text-[14px] text-texto-3">Aluguel, água, luz, condomínio, doações… preencha os dados você mesmo.</p>
-            <Botao variante="secundario" onClick={() => { setErroCaptura(''); setModoManual(true); }} className="mt-4 w-full">
-              Preencher manualmente
-            </Botao>
-          </div>
-
-          <div className="mt-8 pt-6 border-t border-linha">
-            <h2 className="text-[15px] font-semibold">Recebeu dinheiro?</h2>
-            <p className="mt-1 text-[14px] text-texto-3">Salário, freela, reembolso, venda… registre como entrada para ver o saldo do mês.</p>
-            <LinkBotao variante="secundario" href="/nova-entrada" className="mt-4 w-full">
-              Registrar entrada
-            </LinkBotao>
-          </div>
-
-          <div className="mt-8 pt-6 border-t border-linha">
-            <h2 className="text-[15px] font-semibold">Moveu dinheiro entre suas contas?</h2>
-            <p className="mt-1 text-[14px] text-texto-3">Ex.: da conta salário para a conta corrente. Não conta como gasto nem como entrada.</p>
-            <LinkBotao variante="secundario" href="/nova-transferencia" className="mt-4 w-full">
-              Transferir entre contas
-            </LinkBotao>
-          </div>
+          {/* Os outros tipos também estão no menu "Registrar"; aqui ficam como atalho para quem chegou pela nota. */}
+          <nav aria-labelledby="outros-registros" className="mt-8 pt-6 border-t border-linha">
+            <h2 id="outros-registros" className="text-[15px] font-semibold">Não é uma compra com nota?</h2>
+            <ul className="mt-2 divide-y divide-linha">
+              {OPCOES_REGISTRAR.filter((o) => o.href !== '/nova-transacao').map((o) => (
+                <li key={o.href}>
+                  <Link href={o.href} className="flex items-center gap-3 min-h-14 py-2 hover:bg-black/[0.02]">
+                    <span className="w-9 h-9 shrink-0 rounded-lg bg-acao-suave text-acao flex items-center justify-center">{o.icone}</span>
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-medium">{o.titulo}</span>
+                      <span className="block text-[13px] text-texto-3">{o.descricao}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </div>
       )}
 
@@ -336,7 +310,7 @@ export default function NovaTransacao() {
               <p id="agente-dica" className="mt-1.5 text-[13px] text-texto-3">Não lembra? Salve assim e defina depois pelo histórico.</p>
               {agentesCarregados && listaAgentes.length === 0 && (
                 <Aviso tipo="alerta" className="mt-3">
-                  Você ainda não cadastrou nenhuma fonte pagadora.{' '}
+                  Você ainda não cadastrou nenhuma conta.{' '}
                   <a href="/agentes" target="_blank" rel="noopener" className="font-semibold underline underline-offset-2">
                     Cadastrar agora
                   </a>{' '}

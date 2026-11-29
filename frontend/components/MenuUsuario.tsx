@@ -7,7 +7,7 @@ import { buscarApi } from '../lib/cliente';
 /** Disparado por /conta ao salvar o nome (detail = nome novo), para o menu atualizar sem recarregar. */
 export const EVENTO_NOME_ALTERADO = 'finscan:nome-alterado';
 
-/** Inicial do usuário que abre um menu com os ajustes (conta, categorias, fontes pagadoras, grupos) e o "Sair". */
+/** Inicial do usuário que abre um menu com os ajustes (minha conta, categorias, grupos) e o "Sair". */
 export default function MenuUsuario() {
   const [nome, setNome] = useState('');
   const [aberto, setAberto] = useState(false);
@@ -68,7 +68,6 @@ export default function MenuUsuario() {
           <div className="border-t border-linha my-1" />
           <Link role="menuitem" href="/conta" className={item} onClick={() => setAberto(false)}>Minha conta</Link>
           <Link role="menuitem" href="/categorias" className={item} onClick={() => setAberto(false)}>Categorias</Link>
-          <Link role="menuitem" href="/agentes" className={item} onClick={() => setAberto(false)}>Fontes pagadoras</Link>
           <Link role="menuitem" href="/grupos" className={item} onClick={() => setAberto(false)}>Grupos</Link>
           <div className="border-t border-linha my-1" />
           <button role="menuitem" type="button" onClick={sair} disabled={saindo} className={`${item} text-erro disabled:opacity-50`}>

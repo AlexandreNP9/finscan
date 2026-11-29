@@ -5,7 +5,7 @@
 import { paraNumero } from './moeda';
 import type { Transacao } from '../types';
 
-export const SEM_FONTE = 'Sem fonte pagadora';
+export const SEM_FONTE = 'Sem conta';
 export const SEM_ESTABELECIMENTO = 'Estabelecimento desconhecido';
 
 export type Linha = { nome: string; valor: number };

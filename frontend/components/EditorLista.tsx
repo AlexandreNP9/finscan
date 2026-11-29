@@ -5,11 +5,14 @@ import { buscarApi } from '../lib/cliente';
 import Botao from './Botao';
 import { TrashIcon } from './icons';
 
-export type ChaveLista = 'categorias' | 'agentes';
+export type ChaveLista = 'categorias' | 'categorias-entrada' | 'agentes';
+
+/** Campo do JSON (resposta do GET e corpo do POST) de cada lista. */
+const CAMPO: Record<ChaveLista, string> = { categorias: 'categorias', 'categorias-entrada': 'categoriasEntrada', agentes: 'agentes' };
 
 /**
- * Carrega e salva uma das listas do usuário (`/api/categorias` ou `/api/agentes`).
- * O POST substitui a lista inteira, então `salvar` sempre envia todos os itens.
+ * Carrega e salva uma das listas do usuário (`/api/categorias`, `/api/categorias-entrada` ou
+ * `/api/agentes`). O POST substitui a lista inteira, então `salvar` sempre envia todos os itens.
  */
 export function useListaServidor(chave: ChaveLista) {
   const [itens, setItensEstado] = useState<string[]>([]);
@@ -22,7 +25,7 @@ export function useListaServidor(chave: ChaveLista) {
       .then((res) => res.json())
       .then((data) => {
         if (data.sucesso) {
-          setItensEstado(data[chave]);
+          setItensEstado(data[CAMPO[chave]]);
           setErroCarregar('');
         } else {
           setErroCarregar(data.erro || 'Não foi possível carregar a lista.');
@@ -47,7 +50,7 @@ export function useListaServidor(chave: ChaveLista) {
       const res = await buscarApi(`/api/${chave}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [chave]: lista }),
+        body: JSON.stringify({ [CAMPO[chave]]: lista }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.sucesso) return data?.erro || 'Não foi possível salvar.';

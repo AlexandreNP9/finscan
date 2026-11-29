@@ -11,7 +11,19 @@ import { ChevronIcon, TrashIcon } from '../../components/icons';
 import type { Item, Transacao } from '../../types';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 
-type Grupo = { mes: string; total: number; transacoes: Transacao[] };
+type Grupo = { mes: string; saidas: number; entradas: number; transacoes: Transacao[] };
+type FiltroTipo = 'todas' | 'saida' | 'entrada';
+
+const FILTROS: { valor: FiltroTipo; rotulo: string }[] = [
+  { valor: 'todas', rotulo: 'Tudo' },
+  { valor: 'saida', rotulo: 'Saídas' },
+  { valor: 'entrada', rotulo: 'Entradas' },
+];
+
+const ehEntrada = (t: Transacao) => t.tipo === 'entrada';
+/** Valor com sinal para entradas ("+ R$ 3.000,00"). */
+const valorComSinal = (t: Transacao) => (ehEntrada(t) ? `+ ${formatarBRL(t.valorTotal)}` : formatarBRL(t.valorTotal));
+const nomeDa = (t: Transacao) => t.estabelecimento || (ehEntrada(t) ? 'Entrada sem descrição' : 'Estabelecimento desconhecido');
 
 /** Minúsculas e sem acento, para a busca achar "acougue" em "Açougue". */
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -42,14 +54,21 @@ function ConteudoHistorico() {
   const [erro, setErro] = useState('');
   const [expandidoId, setExpandidoId] = useState<number | null>(null);
   const [busca, setBusca] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('todas');
   const contexto = useContexto();
   const podeRegistrar = podeRegistrarNo(contexto);
   // Grupo só para consulta (finalizado ou de quem saiu): nada pode ser excluído.
   const somenteLeitura = contexto?.contexto.tipo === 'grupo' && contexto.contexto.somenteLeitura;
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
+  const [listaCategoriasEntrada, setListaCategoriasEntrada] = useState<string[]>([]);
 
   useEffect(() => {
+    buscarApi('/api/categorias-entrada')
+      .then((res) => res.json())
+      .then((data) => data.sucesso && setListaCategoriasEntrada(data.categoriasEntrada))
+      .catch(() => {});
+
     buscarApi('/api/categorias')
       .then((res) => res.json())
       .then((data) => data.sucesso && setListaCategorias(data.categorias))
@@ -81,28 +100,38 @@ function ConteudoHistorico() {
       .catch(() => {});
   }, []);
 
-  const semFonte = transacoes.filter((t) => !t.agenteOrigem).length;
+  // O aviso de "sem fonte pagadora" (link do dashboard) é sobre compras.
+  const semFonte = transacoes.filter((t) => !ehEntrada(t) && !t.agenteOrigem).length;
 
   const termo = normalizar(busca.trim());
   const grupos = useMemo(() => {
     const porMes = new Map<string, Grupo>();
     for (const t of transacoes) {
-      if (soSemFonte && t.agenteOrigem) continue;
-      // Busca pelo estabelecimento ou por qualquer item da compra.
-      if (termo && !normalizar(t.estabelecimento).includes(termo) && !t.items.some((i) => normalizar(i.descricao).includes(termo))) continue;
+      if (soSemFonte && (t.agenteOrigem || ehEntrada(t))) continue;
+      if (filtroTipo !== 'todas' && (t.tipo ?? 'saida') !== filtroTipo) continue;
+      // Busca pelo estabelecimento/descrição, pela categoria da entrada ou por qualquer item da compra.
+      if (
+        termo &&
+        !normalizar(t.estabelecimento).includes(termo) &&
+        !normalizar(t.categoriaEntrada ?? '').includes(termo) &&
+        !t.items.some((i) => normalizar(i.descricao).includes(termo))
+      ) continue;
       const mes = mesDaTransacao(t);
-      const g = porMes.get(mes) ?? { mes, total: 0, transacoes: [] };
-      g.total += paraNumero(t.valorTotal);
+      const g = porMes.get(mes) ?? { mes, saidas: 0, entradas: 0, transacoes: [] };
+      if (ehEntrada(t)) g.entradas += paraNumero(t.valorTotal);
+      else g.saidas += paraNumero(t.valorTotal);
       g.transacoes.push(t);
       porMes.set(mes, g);
     }
     // O mês de referência pode diferir da data, então a ordem de inserção não garante a dos meses.
     return Array.from(porMes.values()).sort((a, b) => b.mes.localeCompare(a.mes));
-  }, [transacoes, soSemFonte, termo]);
+  }, [transacoes, soSemFonte, termo, filtroTipo]);
 
   const encontradas = grupos.reduce((n, g) => n + g.transacoes.length, 0);
 
   const pendentes = transacoes.filter((t) => t.items?.some((i) => i.categoria === '')).length;
+  const temEntradas = transacoes.some(ehEntrada);
+  const termoEncontradas = filtroTipo === 'entrada' ? ['entrada encontrada', 'entradas encontradas'] : ['registro encontrado', 'registros encontrados'];
   const alternar = (id: number) => setExpandidoId(expandidoId === id ? null : id);
 
   const mostrarTodas = () => router.replace('/historico');
@@ -123,7 +152,21 @@ function ConteudoHistorico() {
 
   /** "Registrado por" só interessa quando foi outra pessoa. */
   const detalhes = (t: Transacao) =>
-    [t.agenteOrigem || 'sem fonte pagadora', t.usuario && t.usuario !== usuarioAtual ? `por ${t.usuario}` : ''].filter(Boolean).join(' · ');
+    (ehEntrada(t)
+      ? ['Entrada', t.categoriaEntrada, t.agenteOrigem ? `em ${t.agenteOrigem}` : '']
+      : [t.agenteOrigem || 'sem fonte pagadora']
+    )
+      .concat(t.usuario && t.usuario !== usuarioAtual ? `por ${t.usuario}` : '')
+      .filter(Boolean)
+      .join(' · ');
+
+  const painel = (t: Transacao) => (
+    <>
+      <EditarCabecalho transacao={t} agentes={listaAgentes} categoriasEntrada={listaCategoriasEntrada} aoSalvar={aoSalvarCabecalho} />
+      {!ehEntrada(t) && <TabelaItens transacao={t} categorias={listaCategorias} editavel={!somenteLeitura} aoSalvar={aoSalvarCabecalho} />}
+      {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
+    </>
+  );
 
   return (
     <Estrutura pendentes={pendentes}>
@@ -135,26 +178,48 @@ function ConteudoHistorico() {
         <Aviso tipo="erro" className="mt-6">{erro}</Aviso>
       ) : transacoes.length === 0 ? (
         <div className="mt-6">
-          <p className="text-texto-2">Nenhuma compra registrada ainda.</p>
-          {podeRegistrar && <LinkBotao href="/nova-transacao" className="mt-4">Registrar compra</LinkBotao>}
+          <p className="text-texto-2">Nada registrado ainda.</p>
+          {podeRegistrar && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <LinkBotao href="/nova-transacao">Registrar compra</LinkBotao>
+              <LinkBotao href="/nova-entrada" variante="secundario">Registrar entrada</LinkBotao>
+            </div>
+          )}
         </div>
       ) : (
         <>
         <div className="mt-6 md:max-w-md">
-          <label htmlFor="busca" className="sr-only">Buscar compras</label>
+          {temEntradas && !soSemFonte && (
+            <div role="group" aria-label="Mostrar" className="mb-3 inline-flex rounded-lg bg-black/5 p-1">
+              {FILTROS.map((f) => (
+                <button
+                  key={f.valor}
+                  type="button"
+                  aria-pressed={filtroTipo === f.valor}
+                  onClick={() => setFiltroTipo(f.valor)}
+                  className={`min-h-9 px-4 rounded-md text-[14px] ${
+                    filtroTipo === f.valor ? 'bg-superficie font-semibold text-texto shadow-sm' : 'text-texto-2 hover:text-texto'
+                  }`}
+                >
+                  {f.rotulo}
+                </button>
+              ))}
+            </div>
+          )}
+          <label htmlFor="busca" className="sr-only">Buscar compras e entradas</label>
           <input
             id="busca"
             type="search"
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
-            placeholder="Buscar por estabelecimento ou item"
+            placeholder={temEntradas ? 'Buscar por estabelecimento, item ou entrada' : 'Buscar por estabelecimento ou item'}
             className="w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
           />
           {termo && (
             <p role="status" className="mt-2 text-[14px] text-texto-3">
               {encontradas === 0
-                ? `Nenhuma compra encontrada para “${busca.trim()}”.`
-                : `${encontradas} ${encontradas === 1 ? 'compra encontrada' : 'compras encontradas'}.`}
+                ? `Nada encontrado para “${busca.trim()}”.`
+                : `${encontradas} ${encontradas === 1 ? termoEncontradas[0] : termoEncontradas[1]}.`}
             </p>
           )}
         </div>
@@ -174,7 +239,10 @@ function ConteudoHistorico() {
           <section key={g.mes} aria-labelledby={`mes-${g.mes}`} className="mt-8">
             <div className="flex items-baseline justify-between gap-4 pb-2 border-b border-linha-forte">
               <h2 id={`mes-${g.mes}`} className="text-[15px] font-semibold first-letter:uppercase">{nomeMes(g.mes)}</h2>
-              <span className="valor text-[15px] font-semibold">{formatarBRL(g.total)}</span>
+              <span className="flex items-baseline gap-3">
+                {g.entradas > 0 && <span className="valor text-[15px] font-semibold text-sucesso">+ {formatarBRL(g.entradas)}</span>}
+                {(g.saidas > 0 || g.entradas === 0) && <span className="valor text-[15px] font-semibold">{formatarBRL(g.saidas)}</span>}
+              </span>
             </div>
 
             {/* Desktop: tabela */}
@@ -200,11 +268,11 @@ function ConteudoHistorico() {
                           onClick={(e) => { e.stopPropagation(); alternar(t.id); }}
                           className="text-left hover:underline underline-offset-2"
                         >
-                          {t.estabelecimento || 'Estabelecimento desconhecido'}
+                          {nomeDa(t)}
                         </button>
                       </td>
                       <td className="py-3 pr-4 text-texto-3">{detalhes(t)}</td>
-                      <td className="py-3 valor font-medium">{formatarBRL(t.valorTotal)}</td>
+                      <td className={`py-3 valor font-medium ${ehEntrada(t) ? 'text-sucesso' : ''}`}>{valorComSinal(t)}</td>
                       <td className="py-3 pl-2 w-8 text-texto-3">
                         <ChevronIcon className={`transition-transform ${expandidoId === t.id ? 'rotate-180' : ''}`} />
                       </td>
@@ -212,11 +280,7 @@ function ConteudoHistorico() {
                     {expandidoId === t.id && (
                       <tr className="border-b border-linha">
                         <td></td>
-                        <td colSpan={4} className="pb-4 pt-1">
-                          <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
-                          <TabelaItens transacao={t} categorias={listaCategorias} editavel={!somenteLeitura} aoSalvar={aoSalvarCabecalho} />
-                          {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
-                        </td>
+                        <td colSpan={4} className="pb-4 pt-1">{painel(t)}</td>
                       </tr>
                     )}
                   </Fragment>
@@ -235,19 +299,15 @@ function ConteudoHistorico() {
                     className="w-full py-3 text-left"
                   >
                     <span className="flex items-baseline justify-between gap-3">
-                      <span className="text-[15px] truncate">{t.estabelecimento || 'Estabelecimento desconhecido'}</span>
-                      <span className="valor text-[15px] font-medium">{formatarBRL(t.valorTotal)}</span>
+                      <span className="text-[15px] truncate">{nomeDa(t)}</span>
+                      <span className={`valor text-[15px] font-medium ${ehEntrada(t) ? 'text-sucesso' : ''}`}>{valorComSinal(t)}</span>
                     </span>
                     <span className="block text-[13px] text-texto-3 truncate">
                       {formatarData(t.dataEmissao)}{contaEmOutroMes(t) && ` · ${contaEmOutroMes(t)}`}{detalhes(t) && ` · ${detalhes(t)}`}
                     </span>
                   </button>
                   {expandidoId === t.id && (
-                    <div className="pb-4">
-                      <EditarCabecalho transacao={t} agentes={listaAgentes} aoSalvar={aoSalvarCabecalho} />
-                      <TabelaItens transacao={t} categorias={listaCategorias} editavel={!somenteLeitura} aoSalvar={aoSalvarCabecalho} />
-                      {!somenteLeitura && <ExcluirTransacao transacao={t} aoExcluir={aoExcluir} />}
-                    </div>
+                    <div className="pb-4">{painel(t)}</div>
                   )}
                 </li>
               ))}
@@ -263,11 +323,24 @@ function ConteudoHistorico() {
 const campoBase = 'rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 outline-none focus:border-acao appearance-none';
 const campo = `min-h-11 text-[15px] ${campoBase}`;
 
-/** Fonte pagadora e mês de referência de uma compra já registrada, salvos juntos. */
-function EditarCabecalho({ transacao, agentes, aoSalvar }: { transacao: Transacao; agentes: string[]; aoSalvar: (t: Transacao) => void }) {
+/** Fonte pagadora (na entrada, a conta e a categoria) e mês de referência de um registro, salvos juntos. */
+function EditarCabecalho({
+  transacao,
+  agentes,
+  categoriasEntrada,
+  aoSalvar,
+}: {
+  transacao: Transacao;
+  agentes: string[];
+  categoriasEntrada: string[];
+  aoSalvar: (t: Transacao) => void;
+}) {
+  const entrada = ehEntrada(transacao);
   const mesAtual = mesDaTransacao(transacao);
   const mesDaNota = transacao.dataEmissao.substring(0, 7);
   const [escolhida, setEscolhida] = useState(transacao.agenteOrigem);
+  const [categoria, setCategoria] = useState(transacao.categoriaEntrada ?? '');
+  const idCategoria = `categoria-entrada-${transacao.id}`;
   const [mes, setMes] = useState(mesAtual);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
@@ -276,13 +349,18 @@ function EditarCabecalho({ transacao, agentes, aoSalvar }: { transacao: Transaca
 
   // Campo de mês apagado = volta para o mês da nota.
   const mesEscolhido = mes || mesDaNota;
-  const alterou = escolhida !== transacao.agenteOrigem || mesEscolhido !== mesAtual;
+  const alterou = escolhida !== transacao.agenteOrigem || mesEscolhido !== mesAtual || (entrada && categoria !== (transacao.categoriaEntrada ?? ''));
 
   const salvar = async () => {
     setSalvando(true);
     setErro('');
     // Mesmo mês da nota = sem referência própria (o servidor grava null).
-    const atualizada = { ...transacao, agenteOrigem: escolhida, mesReferencia: mesEscolhido === mesDaNota ? '' : mesEscolhido };
+    const atualizada = {
+      ...transacao,
+      agenteOrigem: escolhida,
+      mesReferencia: mesEscolhido === mesDaNota ? '' : mesEscolhido,
+      ...(entrada ? { categoriaEntrada: categoria } : {}),
+    };
     try {
       // O PUT substitui a transação inteira (itens ausentes seriam apagados), então vai tudo.
       const res = await buscarApi('/api/transacoes', {
@@ -305,15 +383,31 @@ function EditarCabecalho({ transacao, agentes, aoSalvar }: { transacao: Transaca
 
   // Fonte cadastrada antes e depois excluída continua aparecendo como opção atual.
   const opcoes = transacao.agenteOrigem && !agentes.includes(transacao.agenteOrigem) ? [transacao.agenteOrigem, ...agentes] : agentes;
+  const opcoesCategoria =
+    transacao.categoriaEntrada && !categoriasEntrada.includes(transacao.categoriaEntrada)
+      ? [transacao.categoriaEntrada, ...categoriasEntrada]
+      : categoriasEntrada;
 
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        {entrada && (
+          <div>
+            <label htmlFor={idCategoria} className="block text-[13px] text-texto-3">Categoria</label>
+            <div className="relative mt-1">
+              <select id={idCategoria} value={categoria} onChange={(e) => setCategoria(e.target.value)} className={campo}>
+                <option value="">Sem categoria</option>
+                {opcoesCategoria.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+            </div>
+          </div>
+        )}
         <div>
-          <label htmlFor={idFonte} className="block text-[13px] text-texto-3">Pago com</label>
+          <label htmlFor={idFonte} className="block text-[13px] text-texto-3">{entrada ? 'Recebido em' : 'Pago com'}</label>
           <div className="relative mt-1">
             <select id={idFonte} value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={campo}>
-              <option value="">Sem fonte pagadora</option>
+              <option value="">{entrada ? 'Sem conta' : 'Sem fonte pagadora'}</option>
               {opcoes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
             </select>
             <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
@@ -376,10 +470,16 @@ function ExcluirTransacao({ transacao, aoExcluir }: { transacao: Transacao; aoEx
     <div className="mt-3">
       {confirmando ? (
         <div role="group" aria-label="Confirmar exclusão" className="rounded-lg bg-erro-suave p-3">
-          <p className="text-[14px]">
-            Excluir a compra em <strong>{transacao.estabelecimento || 'estabelecimento desconhecido'}</strong> de{' '}
-            {formatarBRL(transacao.valorTotal)}? Os itens também serão apagados e não dá para desfazer.
-          </p>
+          {ehEntrada(transacao) ? (
+            <p className="text-[14px]">
+              Excluir a entrada <strong>{nomeDa(transacao)}</strong> de {formatarBRL(transacao.valorTotal)}? Não dá para desfazer.
+            </p>
+          ) : (
+            <p className="text-[14px]">
+              Excluir a compra em <strong>{transacao.estabelecimento || 'estabelecimento desconhecido'}</strong> de{' '}
+              {formatarBRL(transacao.valorTotal)}? Os itens também serão apagados e não dá para desfazer.
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
             <Botao variante="perigo" onClick={excluir} disabled={excluindo}>
               {excluindo ? <><Spinner /> Excluindo…</> : 'Excluir'}
@@ -391,7 +491,7 @@ function ExcluirTransacao({ transacao, aoExcluir }: { transacao: Transacao; aoEx
         </div>
       ) : (
         <Botao variante="perigoDiscreto" onClick={() => setConfirmando(true)} className="-ml-4">
-          <TrashIcon /> Excluir compra
+          <TrashIcon /> {ehEntrada(transacao) ? 'Excluir entrada' : 'Excluir compra'}
         </Botao>
       )}
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}

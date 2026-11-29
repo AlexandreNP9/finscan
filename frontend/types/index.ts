@@ -11,9 +11,14 @@ export interface Item {
 
 export interface Transacao {
   id: number
+  /** 'saida' = compra/gasto (com itens); 'entrada' = dinheiro recebido (sem itens). */
+  tipo: 'saida' | 'entrada'
+  /** Só em entradas: nome da categoria de entrada ('' = sem categoria). */
+  categoriaEntrada: string
   chaveAcesso: string
   valorTotal: string
   desconto: string
+  /** Na saída, o estabelecimento; na entrada, a descrição (ex.: "Salário da empresa X"). */
   estabelecimento: string
   dataEmissao: string
   horaEmissao: string

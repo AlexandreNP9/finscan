@@ -1,0 +1,246 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+
+import { ChevronIcon } from '../../components/icons';
+import { buscarApi } from '../../lib/cliente';
+import { centavosParaBR, paraCentavos } from '../../lib/moeda';
+import Estrutura from '../../components/Estrutura';
+import Aviso from '../../components/Aviso';
+import Botao, { Spinner } from '../../components/Botao';
+import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+
+const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
+const rotulo = 'block text-[13px] font-medium text-texto-2 mb-1.5';
+
+/** Data local de hoje em AAAA-MM-DD (toISOString usaria UTC e poderia virar o dia). */
+const hoje = () => new Date().toLocaleDateString('sv-SE');
+const semAssinatura = () => () => {};
+
+type Erros = { descricao?: string; valor?: string; data?: string };
+
+/** Dinheiro recebido (salário, freela, reembolso…): sem itens, uma descrição, um valor e uma categoria de entrada. */
+export default function NovaEntrada() {
+  const router = useRouter();
+  const dadosContexto = useContexto();
+
+  const [descricao, setDescricao] = useState('');
+  const [valor, setValor] = useState('');
+  // A data de hoje só é lida no navegador: no pré-render (cacheComponents) ela ficaria congelada.
+  const dataDeHoje = useSyncExternalStore(semAssinatura, hoje, () => '');
+  // null = hoje, até o usuário escolher outra data.
+  const [dataEscolhida, setData] = useState<string | null>(null);
+  const data = dataEscolhida ?? dataDeHoje;
+  // null = acompanha o mês da data, até o usuário escolher outro.
+  const [mesReferencia, setMesReferencia] = useState<string | null>(null);
+  const [categoria, setCategoria] = useState('');
+  // null = o usuário ainda não mexeu no campo; '' = escolheu "definir depois".
+  const [agente, setAgente] = useState<string | null>(null);
+
+  const [listaCategorias, setListaCategorias] = useState<string[]>([]);
+  const [listaAgentes, setListaAgentes] = useState<string[]>([]);
+  const [agentesCarregados, setAgentesCarregados] = useState(false);
+
+  const [erros, setErros] = useState<Erros>({});
+  const [erroSalvar, setErroSalvar] = useState('');
+  const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => {
+    buscarApi('/api/categorias-entrada')
+      .then((res) => res.json())
+      .then((d) => d.sucesso && setListaCategorias(d.categoriasEntrada))
+      .catch(() => {});
+    const carregarAgentes = () => {
+      buscarApi('/api/agentes')
+        .then((res) => res.json())
+        .then((d) => d.sucesso && setListaAgentes(d.agentes))
+        .catch(() => {})
+        .finally(() => setAgentesCarregados(true));
+    };
+    carregarAgentes();
+    // "Cadastrar" abre /agentes em outra aba; ao voltar, a lista é recarregada sem perder o formulário.
+    window.addEventListener('focus', carregarAgentes);
+    return () => window.removeEventListener('focus', carregarAgentes);
+  }, []);
+
+  // Mesma regra das compras: com uma única conta cadastrada, ela já vem selecionada.
+  const agenteEscolhido = agente ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
+  const mesEscolhido = mesReferencia || data.substring(0, 7);
+
+  const limpar = () => {
+    setDescricao('');
+    setValor('');
+    setData(null);
+    setMesReferencia(null);
+    setCategoria('');
+    setAgente(null);
+    setErros({});
+    setErroSalvar('');
+    setSalvando(false);
+  };
+
+  const validar = () => {
+    const novos: Erros = {};
+    if (!descricao.trim()) novos.descricao = 'Descreva a entrada.';
+    const centavos = paraCentavos(valor);
+    if (!valor.trim()) novos.valor = 'Informe o valor.';
+    else if (centavos === null) novos.valor = 'Use o formato 1500,00.';
+    else if (centavos === 0) novos.valor = 'O valor precisa ser maior que zero.';
+    if (!data) novos.data = 'Informe a data.';
+    setErros(novos);
+    return Object.keys(novos).length === 0;
+  };
+
+  const salvar = async () => {
+    if (!validar()) return;
+    setSalvando(true);
+    setErroSalvar('');
+    const payload = {
+      tipo: 'entrada',
+      estabelecimento: descricao.trim(),
+      valorTotal: centavosParaBR(paraCentavos(valor)!),
+      dataEmissao: data,
+      horaEmissao: '',
+      mesReferencia: mesEscolhido,
+      categoriaEntrada: categoria,
+      agenteOrigem: agenteEscolhido,
+      items: [],
+    };
+    try {
+      const res = await buscarApi('/api/transacoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (res.ok) {
+        // Com cacheComponents, a rota visitada fica oculta (<Activity>) em vez de desmontar:
+        // sem limpar, a próxima visita reabriria esta entrada com o botão carregando.
+        limpar();
+        router.push('/');
+        return;
+      }
+      const d = await res.json().catch(() => null);
+      setErroSalvar(d?.erro || 'Não foi possível salvar a entrada.');
+    } catch {
+      setErroSalvar('Erro de conexão.');
+    }
+    setSalvando(false);
+  };
+
+  if (!podeRegistrarNo(dadosContexto)) {
+    return (
+      <Estrutura>
+        <div className="max-w-md">
+          <h1 className="text-[24px] font-semibold tracking-tight">Registrar entrada</h1>
+          <Aviso tipo="info" className="mt-4">
+            {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura
+              ? 'Este grupo está disponível só para consulta.'
+              : 'Você não tem permissão para registrar entradas neste grupo. Peça ao host.'}
+          </Aviso>
+        </div>
+      </Estrutura>
+    );
+  }
+
+  return (
+    <Estrutura semNavInferior>
+      <div className="pb-24 md:pb-0 max-w-2xl">
+        <h1 className="text-[24px] font-semibold tracking-tight">Registrar entrada</h1>
+        <p className="mt-1 text-texto-2">Dinheiro que você recebeu: salário, freela, reembolso, venda, rendimento…</p>
+
+        <div className="mt-8 grid sm:grid-cols-2 gap-x-4 gap-y-5">
+          <div className="sm:col-span-2">
+            <label htmlFor="descricao" className={rotulo}>Descrição</label>
+            <input
+              id="descricao"
+              value={descricao}
+              onChange={(e) => { setDescricao(e.target.value); setErros((x) => ({ ...x, descricao: undefined })); }}
+              placeholder="Ex.: Salário de novembro"
+              aria-invalid={!!erros.descricao}
+              className={`${campo} ${erros.descricao ? 'border-erro' : ''}`}
+            />
+            {erros.descricao && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.descricao}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="valor" className={rotulo}>Valor (R$)</label>
+            <input
+              id="valor"
+              inputMode="decimal"
+              value={valor}
+              onChange={(e) => { setValor(e.target.value); setErros((x) => ({ ...x, valor: undefined })); }}
+              placeholder="0,00"
+              aria-invalid={!!erros.valor}
+              className={`${campo} tabular-nums ${erros.valor ? 'border-erro' : ''}`}
+            />
+            {erros.valor && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.valor}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="categoria" className={rotulo}>Categoria</label>
+            <div className="relative">
+              <select id="categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${campo} appearance-none pr-9`}>
+                <option value="">Sem categoria</option>
+                {listaCategorias.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+            </div>
+            <p className="mt-1.5 text-[13px] text-texto-3">
+              <Link href="/categorias/entradas" className="text-acao underline underline-offset-2">Editar categorias de entrada</Link>
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="data" className={rotulo}>Data do recebimento</label>
+            <input
+              id="data"
+              type="date"
+              value={data}
+              onChange={(e) => { setData(e.target.value); setErros((x) => ({ ...x, data: undefined })); }}
+              aria-invalid={!!erros.data}
+              className={`${campo} ${erros.data ? 'border-erro' : ''}`}
+            />
+            {erros.data && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.data}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="mes-referencia" className={rotulo}>Conta no mês</label>
+            <input
+              id="mes-referencia"
+              type="month"
+              value={mesEscolhido}
+              onChange={(e) => setMesReferencia(e.target.value)}
+              aria-describedby="mes-referencia-dica"
+              className={campo}
+            />
+            <p id="mes-referencia-dica" className="mt-1.5 text-[13px] text-texto-3">Ex.: o salário de novembro pago em 5 de dezembro conta em novembro.</p>
+          </div>
+
+          <div>
+            <label htmlFor="agente" className={rotulo}>Recebido em</label>
+            <div className="relative">
+              <select id="agente" value={agenteEscolhido} onChange={(e) => setAgente(e.target.value)} className={`${campo} appearance-none pr-9`}>
+                <option value="">Definir depois</option>
+                {listaAgentes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
+              </select>
+              <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+            </div>
+            {agentesCarregados && listaAgentes.length === 0 && (
+              <p className="mt-1.5 text-[13px] text-texto-3">
+                Nenhuma conta cadastrada.{' '}
+                <a href="/agentes" target="_blank" rel="noopener" className="text-acao underline underline-offset-2">Cadastrar</a>
+              </p>
+            )}
+          </div>
+        </div>
+
+        {erroSalvar && <Aviso tipo="erro" className="mt-6">{erroSalvar}</Aviso>}
+
+        {/* Mobile: rodapé fixo na zona do polegar. Desktop: botão no fim do conteúdo. */}
+        <div className="fixed md:static bottom-0 inset-x-0 z-20 bg-superficie md:bg-transparent border-t md:border-0 border-linha px-4 pt-3 pb-seguro md:p-0 md:mt-8 md:flex md:justify-end">
+          <Botao onClick={salvar} disabled={salvando} className="w-full md:w-auto min-h-12 md:px-8">
+            {salvando ? <><Spinner /> Salvando…</> : 'Salvar entrada'}
+          </Botao>
+        </div>
+      </div>
+    </Estrutura>
+  );
+}

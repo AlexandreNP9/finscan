@@ -1,5 +1,6 @@
 // Cálculos do dashboard sobre as compras de um período (já filtradas). Funções puras: recebem as
-// transações como vêm da API (valores em string BR) e devolvem números para exibição.
+// transações como vêm da API (valores em string BR) e devolvem números para exibição. Todas,
+// menos `resumirEntradas`, esperam só saídas (o dashboard separa as entradas antes).
 
 import { paraNumero } from './moeda';
 import type { Transacao } from '../types';
@@ -58,6 +59,20 @@ export function resumir(transacoes: Transacao[]): Resumo {
     fontes: ordenar(porFonte),
     estabelecimentos: Array.from(porEstabelecimento, ([nome, e]) => ({ nome, ...e })).sort((a, b) => b.valor - a.valor),
   };
+}
+
+/** Total das entradas do período e quanto entrou por categoria de entrada. */
+export function resumirEntradas(entradas: Transacao[]): { total: number; categorias: Linha[]; semCategoria: number } {
+  let total = 0;
+  let semCategoria = 0;
+  const porCategoria = new Map<string, number>();
+  for (const t of entradas) {
+    const valor = paraNumero(t.valorTotal);
+    total += valor;
+    if (t.categoriaEntrada) somar(porCategoria, t.categoriaEntrada, valor);
+    else semCategoria += valor;
+  }
+  return { total, categorias: ordenar(porCategoria), semCategoria };
 }
 
 /** Compras mais caras do período. */

@@ -21,6 +21,24 @@ export const categorias = pgTable(
   ],
 );
 
+// Categorias das entradas (salário, reembolso…), separadas das de gasto: os itens de compra usam
+// `categorias`; a entrada guarda a sua em `transacoes.categoria_entrada_id`. Mesmo dono e regras.
+export const categoriasEntrada = pgTable(
+  'categorias_entrada',
+  {
+    id: serial('id').primaryKey(),
+    usuarioId: integer('usuario_id').references(() => usuarios.id, { onDelete: 'cascade' }),
+    grupoId: integer('grupo_id').references((): AnyPgColumn => grupos.id, { onDelete: 'cascade' }),
+    nome: text('nome').notNull(),
+    ordem: integer('ordem').notNull().default(0),
+  },
+  (t) => [
+    unique('categorias_entrada_dono_nome_unique').on(t.usuarioId, t.grupoId, t.nome).nullsNotDistinct(),
+    index('categorias_entrada_usuario_id_idx').on(t.usuarioId),
+    index('categorias_entrada_grupo_id_idx').on(t.grupoId),
+  ],
+);
+
 export const agentes = pgTable(
   'agentes',
   {
@@ -98,6 +116,9 @@ export const tentativasAuth = pgTable(
 
 export const transacoes = pgTable('transacoes', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  // 'saida' = compra/gasto (com itens); 'entrada' = dinheiro recebido (sem itens, valor em
+  // `valor_total`, categoria em `categoria_entrada_id`). Não muda depois de registrada.
+  tipo: text('tipo', { enum: ['saida', 'entrada'] }).notNull().default('saida'),
   chaveAcesso: text('chave_acesso'),
   estabelecimento: text('estabelecimento').notNull().default(''),
   valorTotal: numeric('valor_total', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -107,7 +128,10 @@ export const transacoes = pgTable('transacoes', {
   // Mês a que a compra se refere ("AAAA-MM"), para contar nas análises de outro mês (ex.: conta de
   // dezembro paga em 30/11). Null = mês de `data_emissao`.
   mesReferencia: char('mes_referencia', { length: 7 }),
-  // Remover um agente da lista não apaga as transações; elas ficam sem agente.
+  // Só entradas. Remover a categoria da lista deixa a entrada sem categoria.
+  categoriaEntradaId: integer('categoria_entrada_id').references(() => categoriasEntrada.id, { onDelete: 'set null' }),
+  // Remover um agente da lista não apaga as transações; elas ficam sem agente. Na entrada, é a
+  // conta onde o dinheiro caiu.
   agenteId: integer('agente_id').references(() => agentes.id, { onDelete: 'set null' }),
   // Quem registrou a transação. Null = transação anterior à autenticação, ainda não atribuída
   // (ver `pnpm db:atribuir`).

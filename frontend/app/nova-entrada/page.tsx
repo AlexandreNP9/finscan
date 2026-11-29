@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -11,13 +11,11 @@ import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { useAgora, useHoje } from '../../lib/relogio';
 
 const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 const rotulo = 'block text-[13px] font-medium text-texto-2 mb-1.5';
 
-/** Data local de hoje em AAAA-MM-DD (toISOString usaria UTC e poderia virar o dia). */
-const hoje = () => new Date().toLocaleDateString('sv-SE');
-const semAssinatura = () => () => {};
 
 type Erros = { descricao?: string; valor?: string; data?: string };
 
@@ -28,8 +26,11 @@ export default function NovaEntrada() {
 
   const [descricao, setDescricao] = useState('');
   const [valor, setValor] = useState('');
-  // A data de hoje só é lida no navegador: no pré-render (cacheComponents) ela ficaria congelada.
-  const dataDeHoje = useSyncExternalStore(semAssinatura, hoje, () => '');
+  const dataDeHoje = useHoje();
+  const agora = useAgora();
+  // null = agora, até o usuário mexer no campo ('' = sem horário).
+  const [horaEscolhida, setHora] = useState<string | null>(null);
+  const hora = horaEscolhida ?? agora;
   // null = hoje, até o usuário escolher outra data.
   const [dataEscolhida, setData] = useState<string | null>(null);
   const data = dataEscolhida ?? dataDeHoje;
@@ -73,6 +74,7 @@ export default function NovaEntrada() {
     setDescricao('');
     setValor('');
     setData(null);
+    setHora(null);
     setMesReferencia(null);
     setCategoria('');
     setAgente(null);
@@ -102,7 +104,7 @@ export default function NovaEntrada() {
       estabelecimento: descricao.trim(),
       valorTotal: centavosParaBR(paraCentavos(valor)!),
       dataEmissao: data,
-      horaEmissao: '',
+      horaEmissao: hora,
       mesReferencia: mesEscolhido,
       categoriaEntrada: categoria,
       agenteOrigem: agenteEscolhido,
@@ -199,6 +201,12 @@ export default function NovaEntrada() {
               className={`${campo} ${erros.data ? 'border-erro' : ''}`}
             />
             {erros.data && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.data}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="hora" className={rotulo}>Horário <span className="font-normal text-texto-3">(opcional)</span></label>
+            <input id="hora" type="time" value={hora} onChange={(e) => setHora(e.target.value)} aria-describedby="hora-dica" className={campo} />
+            <p id="hora-dica" className="mt-1.5 text-[13px] text-texto-3">Organiza a ordem dos registros do mesmo dia.</p>
           </div>
 
           <div>

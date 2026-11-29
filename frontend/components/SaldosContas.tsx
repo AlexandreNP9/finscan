@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { buscarApi } from '../lib/cliente';
 import { centavosComSinalParaBR, formatarBRL, formatarData, paraCentavosComSinal, paraNumero } from '../lib/moeda';
 import { EVENTO_LISTA_SALVA } from './PaginaLista';
 import Botao, { Spinner } from './Botao';
 import type { SaldoConta } from '../types';
+import { useHoje } from '../lib/relogio';
 
 const campo = 'min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
-const hoje = () => new Date().toLocaleDateString('sv-SE');
-const semAssinatura = () => () => {};
 
 /** "R$ 1.234,50" ou "−R$ 120,00" para saldo negativo (aceita o formato da API ou número). */
 export const formatarSaldo = (saldo: string | number) => {
@@ -92,7 +91,7 @@ export default function SaldosContas() {
 }
 
 function AjustarSaldo({ conta, aoCancelar, aoSalvar }: { conta: SaldoConta; aoCancelar: () => void; aoSalvar: () => void }) {
-  const dataDeHoje = useSyncExternalStore(semAssinatura, hoje, () => '');
+  const dataDeHoje = useHoje();
   const [dataEscolhida, setData] = useState<string | null>(null);
   const data = dataEscolhida ?? dataDeHoje;
   const [valor, setValor] = useState('');

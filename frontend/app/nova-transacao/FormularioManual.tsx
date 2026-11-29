@@ -7,6 +7,7 @@ import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, formatarBRL, paraCentavos } from '../../lib/moeda';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
+import { hojeLocal, horaLocal } from '../../lib/relogio';
 
 type Linha = { chave: number; descricao: string; valor: string; categoria: string };
 type ErrosLinha = { descricao?: string; valor?: string };
@@ -17,8 +18,6 @@ const rotulo = 'block text-[13px] font-medium text-texto-2 mb-1.5';
 let proximaChave = 1;
 const novaLinha = (): Linha => ({ chave: proximaChave++, descricao: '', valor: '', categoria: '' });
 
-/** Data local de hoje em AAAA-MM-DD (toISOString usaria UTC e poderia virar o dia). */
-const hoje = () => new Date().toLocaleDateString('sv-SE');
 
 type Props = {
   listaAgentes: string[];
@@ -33,7 +32,10 @@ type Props = {
  */
 export default function FormularioManual({ listaAgentes, agentesCarregados, aoVoltar, aoSalvar }: Props) {
   const [favorecido, setFavorecido] = useState('');
-  const [data, setData] = useState(hoje);
+  // Este formulário só monta depois de um clique (nunca no pré-render), então pode ler o relógio direto.
+  const [data, setData] = useState(hojeLocal);
+  // Começa com a hora atual; '' = sem horário.
+  const [hora, setHora] = useState(horaLocal);
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
   // null = acompanha o mês da data, até o usuário escolher outro.
   const [mesReferencia, setMesReferencia] = useState<string | null>(null);
@@ -104,7 +106,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       // Sem favorecido, o próprio gasto ("Aluguel") identifica a compra nas listas.
       estabelecimento: favorecido.trim() || items[0].descricao,
       dataEmissao: data,
-      horaEmissao: '',
+      horaEmissao: hora,
       mesReferencia: mesEscolhido,
       agenteOrigem: agenteEscolhido,
       items,
@@ -159,6 +161,12 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
             className={`${campo} ${erroData ? 'border-erro' : ''}`}
           />
           {erroData && <p role="alert" className="mt-1.5 text-[13px] text-erro">Informe a data do gasto.</p>}
+        </div>
+
+        <div>
+          <label htmlFor="hora-manual" className={rotulo}>Horário <span className="font-normal text-texto-3">(opcional)</span></label>
+          <input id="hora-manual" type="time" value={hora} onChange={(e) => setHora(e.target.value)} aria-describedby="hora-manual-dica" className={campo} />
+          <p id="hora-manual-dica" className="mt-1.5 text-[13px] text-texto-3">Organiza a ordem dos registros do mesmo dia.</p>
         </div>
 
         <div>

@@ -34,6 +34,13 @@ const nomeDa = (t: Transacao) =>
   t.estabelecimento || (ehEntrada(t) ? 'Entrada sem descrição' : ehTransferencia(t) ? rota(t) : 'Estabelecimento desconhecido');
 const ROTULO_EXCLUIR: Record<Transacao['tipo'], string> = { saida: 'Excluir compra', entrada: 'Excluir entrada', transferencia: 'Excluir transferência' };
 
+/**
+ * Mais recente primeiro, por data e horário; no mesmo dia, os sem horário ficam depois dos que têm
+ * ("2026-11-10" < "2026-11-1014:30"). Empate: o registrado por último primeiro.
+ */
+const ordenarPorMomento = (lista: Transacao[]) =>
+  [...lista].sort((a, b) => (b.dataEmissao + b.horaEmissao).localeCompare(a.dataEmissao + a.horaEmissao) || b.id - a.id);
+
 /** Minúsculas e sem acento, para a busca achar "acougue" em "Açougue". */
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -95,10 +102,7 @@ function ConteudoHistorico() {
           setErro(data.erro || 'Não foi possível carregar o histórico.');
           return;
         }
-        const ordenadas = [...data.transacoes].sort((a: Transacao, b: Transacao) =>
-          (b.dataEmissao + b.horaEmissao).localeCompare(a.dataEmissao + a.horaEmissao),
-        );
-        setTransacoes(ordenadas);
+        setTransacoes(ordenarPorMomento(data.transacoes));
       })
       .catch(() => setErro('Erro de conexão.'))
       .finally(() => setIsLoading(false));
@@ -153,8 +157,9 @@ function ConteudoHistorico() {
 
   const mostrarTodas = () => router.replace('/historico');
 
+  // A data ou o horário podem ter mudado: reordena.
   const aoSalvarCabecalho = (atualizada: Transacao) =>
-    setTransacoes((lista) => lista.map((t) => (t.id === atualizada.id ? atualizada : t)));
+    setTransacoes((lista) => ordenarPorMomento(lista.map((t) => (t.id === atualizada.id ? atualizada : t))));
 
   const aoExcluir = (id: number) => {
     setTransacoes((lista) => lista.filter((t) => t.id !== id));
@@ -278,6 +283,7 @@ function ConteudoHistorico() {
                     >
                       <td className="py-3 pr-4 w-28 text-texto-2 tabular-nums">
                         {formatarData(t.dataEmissao)}
+                        {t.horaEmissao && <span className="block text-[12px] text-texto-3">{t.horaEmissao}</span>}
                         {contaEmOutroMes(t) && <span className="block whitespace-nowrap text-[12px] text-texto-3">{contaEmOutroMes(t)}</span>}
                       </td>
                       <td className="py-3 pr-4">
@@ -322,7 +328,7 @@ function ConteudoHistorico() {
                       <span className={`valor text-[15px] font-medium ${corDoValor(t)}`}>{valorComSinal(t)}</span>
                     </span>
                     <span className="block text-[13px] text-texto-3 truncate">
-                      {formatarData(t.dataEmissao)}{contaEmOutroMes(t) && ` · ${contaEmOutroMes(t)}`}{detalhes(t) && ` · ${detalhes(t)}`}
+                      {formatarData(t.dataEmissao)}{t.horaEmissao && ` às ${t.horaEmissao}`}{contaEmOutroMes(t) && ` · ${contaEmOutroMes(t)}`}{detalhes(t) && ` · ${detalhes(t)}`}
                     </span>
                   </button>
                   {expandidoId === t.id && (
@@ -342,7 +348,7 @@ function ConteudoHistorico() {
 const campoBase = 'rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 outline-none focus:border-acao appearance-none';
 const campo = `min-h-11 text-[15px] ${campoBase}`;
 
-/** Fonte pagadora (na entrada, a conta e a categoria) e mês de referência de um registro, salvos juntos. */
+/** Data, horário, fonte pagadora (na entrada, conta e categoria; na transferência, origem e destino) e mês de referência de um registro, salvos juntos. */
 function EditarCabecalho({
   transacao,
   agentes,
@@ -359,11 +365,17 @@ function EditarCabecalho({
   const [destino, setDestino] = useState(transacao.agenteDestino ?? '');
   const idDestino = `destino-${transacao.id}`;
   const mesAtual = mesDaTransacao(transacao);
-  const mesDaNota = transacao.dataEmissao.substring(0, 7);
+  const [data, setData] = useState(transacao.dataEmissao);
+  const [hora, setHora] = useState(transacao.horaEmissao);
+  const idData = `data-${transacao.id}`;
+  const idHora = `hora-${transacao.id}`;
+  // Mês da data (talvez editada): sem mês de referência próprio, o registro segue ele.
+  const mesDaNota = (data || transacao.dataEmissao).substring(0, 7);
   const [escolhida, setEscolhida] = useState(transacao.agenteOrigem);
   const [categoria, setCategoria] = useState(transacao.categoriaEntrada ?? '');
   const idCategoria = `categoria-entrada-${transacao.id}`;
-  const [mes, setMes] = useState(mesAtual);
+  // null = acompanha o mês da data (inclusive se a data for trocada aqui).
+  const [mes, setMes] = useState<string | null>(transacao.mesReferencia || null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const idFonte = `fonte-${transacao.id}`;
@@ -372,17 +384,22 @@ function EditarCabecalho({
   // Campo de mês apagado = volta para o mês da nota.
   const mesEscolhido = mes || mesDaNota;
   const alterou =
+    data !== transacao.dataEmissao ||
+    hora !== transacao.horaEmissao ||
     escolhida !== transacao.agenteOrigem ||
     mesEscolhido !== mesAtual ||
     (entrada && categoria !== (transacao.categoriaEntrada ?? '')) ||
     (transferencia && destino !== (transacao.agenteDestino ?? ''));
 
   const salvar = async () => {
+    if (!data) { setErro('Informe a data.'); return; }
     setSalvando(true);
     setErro('');
     // Mesmo mês da nota = sem referência própria (o servidor grava null).
     const atualizada = {
       ...transacao,
+      dataEmissao: data,
+      horaEmissao: hora,
       agenteOrigem: escolhida,
       mesReferencia: mesEscolhido === mesDaNota ? '' : mesEscolhido,
       ...(entrada ? { categoriaEntrada: categoria } : {}),
@@ -419,6 +436,26 @@ function EditarCabecalho({
   return (
     <div className="mb-3">
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <div>
+          <label htmlFor={idData} className="block text-[13px] text-texto-3">Data</label>
+          <input
+            id={idData}
+            type="date"
+            value={data}
+            onChange={(e) => { setData(e.target.value); setErro(''); }}
+            className="mt-1 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
+          />
+        </div>
+        <div>
+          <label htmlFor={idHora} className="block text-[13px] text-texto-3">Horário</label>
+          <input
+            id={idHora}
+            type="time"
+            value={hora}
+            onChange={(e) => setHora(e.target.value)}
+            className="mt-1 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
+          />
+        </div>
         {entrada && (
           <div>
             <label htmlFor={idCategoria} className="block text-[13px] text-texto-3">Categoria</label>
@@ -458,8 +495,8 @@ function EditarCabecalho({
           <input
             id={idMes}
             type="month"
-            value={mes}
-            onChange={(e) => setMes(e.target.value)}
+            value={mesEscolhido}
+            onChange={(e) => setMes(e.target.value || null)}
             className="mt-1 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
           />
         </div>

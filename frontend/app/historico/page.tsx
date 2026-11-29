@@ -8,10 +8,15 @@ import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { LinkBotao, Spinner } from '../../components/Botao';
 import { ChevronIcon, TrashIcon } from '../../components/icons';
-import type { Item, Transacao } from '../../types';
+import type { Item, SaldoConta, Transacao } from '../../types';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { mexeNaConta, saldoPorDia, saldosApos, valorNaConta } from '../../lib/extrato';
+import { useHoje } from '../../lib/relogio';
+import { formatarSaldo } from '../../components/SaldosContas';
+import LinhaSaldo from '../../components/painel/LinhaSaldo';
 
-type Grupo = { mes: string; saidas: number; entradas: number; transacoes: Transacao[] };
+/** `liquido`: no extrato de uma conta, quanto ela ganhou (+) ou perdeu (−) no mês. */
+type Grupo = { mes: string; saidas: number; entradas: number; liquido: number; transacoes: Transacao[] };
 type FiltroTipo = 'todas' | Transacao['tipo'];
 
 const FILTROS: { valor: FiltroTipo; rotulo: string }[] = [
@@ -62,8 +67,13 @@ export default function Historico() {
 
 function ConteudoHistorico() {
   const router = useRouter();
+  const parametros = useSearchParams();
   // ?semFonte=1 (link do dashboard): mostra só as compras sem conta.
-  const soSemFonte = useSearchParams().get('semFonte') === '1';
+  const soSemFonte = parametros.get('semFonte') === '1';
+  // ?conta=Nome: extrato dessa conta (valores do ponto de vista dela e saldo após cada registro).
+  const conta = parametros.get('conta') ?? '';
+  const [saldos, setSaldos] = useState<SaldoConta[]>([]);
+  const hoje = useHoje();
   const [transacoes, setTransacoes] = useState<Transacao[]>([]);
   const [usuarioAtual, setUsuarioAtual] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -95,6 +105,11 @@ function ConteudoHistorico() {
       .then((data) => data.sucesso && setListaAgentes(data.agentes))
       .catch(() => {});
 
+    buscarApi('/api/agentes/saldos')
+      .then((res) => res.json())
+      .then((data) => data.sucesso && setSaldos(data.saldos))
+      .catch(() => {});
+
     buscarApi('/api/transacoes')
       .then((res) => res.json())
       .then((data) => {
@@ -121,6 +136,7 @@ function ConteudoHistorico() {
     const porMes = new Map<string, Grupo>();
     for (const t of transacoes) {
       if (soSemFonte && (t.agenteOrigem || !ehSaida(t))) continue;
+      if (conta && !mexeNaConta(t, conta)) continue;
       if (filtroTipo !== 'todas' && tipoDa(t) !== filtroTipo) continue;
       // Busca pelo estabelecimento/descrição, pela categoria da entrada ou por qualquer item da compra.
       if (
@@ -130,8 +146,10 @@ function ConteudoHistorico() {
         !(ehTransferencia(t) && normalizar(rota(t)).includes(termo)) &&
         !t.items.some((i) => normalizar(i.descricao).includes(termo))
       ) continue;
-      const mes = mesDaTransacao(t);
-      const g = porMes.get(mes) ?? { mes, saidas: 0, entradas: 0, transacoes: [] };
+      // O extrato segue as datas, como o do banco (o saldo após cada linha depende dessa ordem).
+      const mes = conta && t.dataEmissao ? t.dataEmissao.substring(0, 7) : mesDaTransacao(t);
+      const g = porMes.get(mes) ?? { mes, saidas: 0, entradas: 0, liquido: 0, transacoes: [] };
+      if (conta) g.liquido += valorNaConta(t, conta);
       // Transferência só move dinheiro entre contas: fica fora dos totais do mês.
       if (ehEntrada(t)) g.entradas += paraNumero(t.valorTotal);
       else if (ehSaida(t)) g.saidas += paraNumero(t.valorTotal);
@@ -140,9 +158,28 @@ function ConteudoHistorico() {
     }
     // O mês de referência pode diferir da data, então a ordem de inserção não garante a dos meses.
     return Array.from(porMes.values()).sort((a, b) => b.mes.localeCompare(a.mes));
-  }, [transacoes, soSemFonte, termo, filtroTipo]);
+  }, [transacoes, soSemFonte, termo, filtroTipo, conta]);
 
   const encontradas = grupos.reduce((n, g) => n + g.transacoes.length, 0);
+
+  const saldoDaConta = saldos.find((s) => s.nome === conta);
+  // Calculados sobre todos os registros da conta, antes da busca e do filtro de tipo.
+  const saldoApos = useMemo(() => saldosApos(transacoes, conta, saldoDaConta), [transacoes, conta, saldoDaConta]);
+  const pontosSaldo = useMemo(() => saldoPorDia(transacoes, conta, saldoDaConta, hoje), [transacoes, conta, saldoDaConta, hoje]);
+
+  const escolherConta = (nome: string) => {
+    setExpandidoId(null);
+    router.replace(nome ? `/historico?conta=${encodeURIComponent(nome)}` : '/historico');
+  };
+
+  /** Valor mostrado na linha: no extrato, com o sinal do ponto de vista da conta. */
+  const valorDaLinha = (t: Transacao) => {
+    if (!conta) return { texto: valorComSinal(t), cor: corDoValor(t) };
+    const v = valorNaConta(t, conta);
+    return { texto: `${v > 0 ? '+' : '−'} ${formatarBRL(Math.abs(v))}`, cor: v > 0 ? 'text-sucesso' : '' };
+  };
+  const saldoDaLinha = (t: Transacao) =>
+    saldoApos.has(t.id) ? <span className="block text-[12px] font-normal text-texto-3">saldo {formatarSaldo(saldoApos.get(t.id)!)}</span> : null;
 
   const pendentes = transacoes.filter((t) => t.items?.some((i) => i.categoria === '')).length;
   const temEntradas = transacoes.some(ehEntrada);
@@ -181,7 +218,8 @@ function ConteudoHistorico() {
         : [t.agenteOrigem || 'sem conta']
     )
       .concat(t.usuario && t.usuario !== usuarioAtual ? `por ${t.usuario}` : '')
-      .filter(Boolean)
+      // No extrato, o nome da própria conta é redundante.
+      .filter((x) => x && (!conta || (x !== conta && x !== `em ${conta}`)))
       .join(' · ');
 
   const painel = (t: Transacao) => (
@@ -212,7 +250,41 @@ function ConteudoHistorico() {
         </div>
       ) : (
         <>
+        {conta && (
+          <section aria-labelledby="titulo-extrato" className="mt-4 rounded-lg border border-linha bg-superficie p-4 md:max-w-3xl">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 id="titulo-extrato" className="text-[15px] font-semibold">Extrato · {conta}</h2>
+              {saldoDaConta && (
+                <p className={`valor text-[20px] font-semibold ${paraNumero(saldoDaConta.saldo) < 0 ? 'text-erro' : ''}`}>{formatarSaldo(saldoDaConta.saldo)}</p>
+              )}
+            </div>
+            <p className="mt-0.5 text-[13px] text-texto-3">
+              {saldoDaConta?.saldoInformado
+                ? `Saldo atual: informado em ${formatarData(saldoDaConta.referencia)} + movimentações depois.`
+                : 'Sem saldo informado: o valor é só a soma das movimentações registradas.'}{' '}
+              <a href="/agentes" className="text-acao underline underline-offset-2">{saldoDaConta?.saldoInformado ? 'Ajustar' : 'Informar saldo'}</a>
+            </p>
+            {pontosSaldo.length >= 2 && <LinhaSaldo pontos={pontosSaldo} className="mt-4" />}
+          </section>
+        )}
         <div className="mt-6 md:max-w-md">
+          {listaAgentes.length > 0 && !soSemFonte && (
+            <div className="mb-3">
+              <label htmlFor="filtro-conta" className="block text-[13px] text-texto-3">Conta</label>
+              <div className="relative mt-1">
+                <select
+                  id="filtro-conta"
+                  value={conta}
+                  onChange={(e) => escolherConta(e.target.value)}
+                  className="w-full min-h-11 rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 text-[15px] outline-none focus:border-acao appearance-none"
+                >
+                  <option value="">Todas as contas</option>
+                  {(conta && !listaAgentes.includes(conta) ? [conta, ...listaAgentes] : listaAgentes).map((ag) => <option key={ag} value={ag}>{ag}</option>)}
+                </select>
+                <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+              </div>
+            </div>
+          )}
           {temOutrosTipos && !soSemFonte && (
             <div role="group" aria-label="Mostrar" className="mb-3 inline-flex rounded-lg bg-black/5 p-1">
               {FILTROS.map((f) => (
@@ -263,10 +335,16 @@ function ConteudoHistorico() {
           <section key={g.mes} aria-labelledby={`mes-${g.mes}`} className="mt-8">
             <div className="flex items-baseline justify-between gap-4 pb-2 border-b border-linha-forte">
               <h2 id={`mes-${g.mes}`} className="text-[15px] font-semibold first-letter:uppercase">{nomeMes(g.mes)}</h2>
+              {conta ? (
+                <span className={`valor text-[15px] font-semibold ${g.liquido > 0 ? 'text-sucesso' : ''}`}>
+                  {g.liquido > 0 ? '+' : g.liquido < 0 ? '−' : ''} {formatarBRL(Math.abs(g.liquido))}
+                </span>
+              ) : (
               <span className="flex items-baseline gap-3">
                 {g.entradas > 0 && <span className="valor text-[15px] font-semibold text-sucesso">+ {formatarBRL(g.entradas)}</span>}
                 {(g.saidas > 0 || (g.entradas === 0 && g.transacoes.some(ehSaida))) && <span className="valor text-[15px] font-semibold">{formatarBRL(g.saidas)}</span>}
               </span>
+              )}
             </div>
 
             {/* Desktop: tabela */}
@@ -297,7 +375,7 @@ function ConteudoHistorico() {
                         </button>
                       </td>
                       <td className="py-3 pr-4 text-texto-3">{detalhes(t)}</td>
-                      <td className={`py-3 valor font-medium ${corDoValor(t)}`}>{valorComSinal(t)}</td>
+                      <td className={`py-3 valor font-medium ${valorDaLinha(t).cor}`}>{valorDaLinha(t).texto}{saldoDaLinha(t)}</td>
                       <td className="py-3 pl-2 w-8 text-texto-3">
                         <ChevronIcon className={`transition-transform ${expandidoId === t.id ? 'rotate-180' : ''}`} />
                       </td>
@@ -325,7 +403,7 @@ function ConteudoHistorico() {
                   >
                     <span className="flex items-baseline justify-between gap-3">
                       <span className="text-[15px] truncate">{nomeDa(t)}</span>
-                      <span className={`valor text-[15px] font-medium ${corDoValor(t)}`}>{valorComSinal(t)}</span>
+                      <span className={`valor text-[15px] font-medium ${valorDaLinha(t).cor}`}>{valorDaLinha(t).texto}{saldoDaLinha(t)}</span>
                     </span>
                     <span className="block text-[13px] text-texto-3 truncate">
                       {formatarData(t.dataEmissao)}{t.horaEmissao && ` às ${t.horaEmissao}`}{contaEmOutroMes(t) && ` · ${contaEmOutroMes(t)}`}{detalhes(t) && ` · ${detalhes(t)}`}

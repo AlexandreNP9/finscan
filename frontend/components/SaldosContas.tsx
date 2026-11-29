@@ -75,13 +75,21 @@ export default function SaldosContas() {
                 aoSalvar={() => { setAjustando(null); carregar(); }}
               />
             ) : (
-              <button
-                type="button"
-                onClick={() => setAjustando(s.nome)}
-                className="mt-1 min-h-9 text-[14px] text-acao hover:underline underline-offset-2"
-              >
-                {s.saldoInformado ? 'Ajustar saldo' : 'Informar saldo'}
-              </button>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                <button
+                  type="button"
+                  onClick={() => setAjustando(s.nome)}
+                  className="min-h-9 text-[14px] text-acao hover:underline underline-offset-2"
+                >
+                  {s.saldoInformado ? 'Ajustar saldo' : 'Informar saldo'}
+                </button>
+                <Link
+                  href={`/historico?conta=${encodeURIComponent(s.nome)}`}
+                  className="inline-flex items-center min-h-9 text-[14px] text-acao hover:underline underline-offset-2"
+                >
+                  Ver extrato
+                </Link>
+              </div>
             )}
           </li>
         ))}

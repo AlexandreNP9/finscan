@@ -444,7 +444,9 @@ function SaldoContas({ saldos }: { saldos: SaldoConta[] }) {
       <ul className="mt-2 grid sm:grid-cols-2 gap-x-6">
         {informados.map((s) => (
           <li key={s.nome} className="py-1.5 flex items-baseline justify-between gap-3 text-[14px]">
-            <span className="truncate text-texto-2">{s.nome}</span>
+            <Link href={`/historico?conta=${encodeURIComponent(s.nome)}`} className="truncate text-texto-2 hover:text-acao hover:underline underline-offset-2">
+              {s.nome}
+            </Link>
             <span className={`valor ${paraNumero(s.saldo) < 0 ? 'text-erro' : ''}`}>{formatarSaldo(s.saldo)}</span>
           </li>
         ))}

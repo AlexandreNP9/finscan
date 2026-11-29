@@ -10,7 +10,7 @@ import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
-import Botao, { Spinner } from '../../components/Botao';
+import Botao, { LinkBotao, Spinner } from '../../components/Botao';
 import FormularioManual from './FormularioManual';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 
@@ -275,6 +275,14 @@ export default function NovaTransacao() {
             <Botao variante="secundario" onClick={() => { setErroCaptura(''); setModoManual(true); }} className="mt-4 w-full">
               Preencher manualmente
             </Botao>
+          </div>
+
+          <div className="mt-8 pt-6 border-t border-linha">
+            <h2 className="text-[15px] font-semibold">Recebeu dinheiro?</h2>
+            <p className="mt-1 text-[14px] text-texto-3">Salário, freela, reembolso, venda… registre como entrada para ver o saldo do mês.</p>
+            <LinkBotao variante="secundario" href="/nova-entrada" className="mt-4 w-full">
+              Registrar entrada
+            </LinkBotao>
           </div>
         </div>
       )}

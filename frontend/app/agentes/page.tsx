@@ -6,7 +6,7 @@ export default function GerenciarAgentes() {
     <PaginaLista
       chave="agentes"
       titulo="Fontes pagadoras"
-      descricao="Contas, cartões e carteiras de onde sai o dinheiro das suas compras."
+      descricao="Contas, cartões e carteiras de onde sai o dinheiro das suas compras e onde caem as suas entradas."
       rotulo="Nova fonte pagadora"
       placeholder="Ex.: Cartão Inter"
       sugestoes={SUGESTOES_AGENTES}

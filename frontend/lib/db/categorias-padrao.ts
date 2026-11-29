@@ -28,3 +28,15 @@ export const CATEGORIAS_PADRAO = [
   'Doações',
   'Outros',
 ];
+
+// Categorias de entrada de cada conta e grupo novos (as contas e grupos que já existiam as
+// receberam na migração 0008_entradas, que repete esta lista). Editáveis em /categorias.
+export const CATEGORIAS_ENTRADA_PADRAO = [
+  'Salário',
+  'Freelance e serviços',
+  'Vendas',
+  'Reembolsos',
+  'Rendimentos',
+  'Presentes e doações',
+  'Outros',
+];

@@ -16,10 +16,12 @@ type Props = {
   vazio: string;
   /** Conteúdo extra entre a descrição e a lista (ex.: objetivo nas categorias). */
   children?: ReactNode;
+  /** Conteúdo acima do título (ex.: abas entre categorias de gasto e de entrada). */
+  topo?: ReactNode;
 };
 
 /** Página de edição de uma lista do usuário (categorias ou fontes pagadoras). */
-export default function PaginaLista({ chave, titulo, descricao, rotulo, placeholder, sugestoes, vazio, children }: Props) {
+export default function PaginaLista({ chave, titulo, descricao, rotulo, placeholder, sugestoes, vazio, children, topo }: Props) {
   const lista = useListaServidor(chave);
   const [salvando, setSalvando] = useState(false);
   const [resultado, setResultado] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
@@ -42,6 +44,7 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
   return (
     <Estrutura>
       <div className="max-w-xl">
+        {topo}
         <h1 className="text-[24px] font-semibold tracking-tight">{titulo}</h1>
         <p className="mt-1 text-texto-2">{descricao}</p>
 

@@ -1,9 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from './index';
-import { categorias, grupos, membrosGrupo, usuarios } from './schema';
+import { categorias, categoriasEntrada, grupos, membrosGrupo, usuarios } from './schema';
 import { ErroSemPermissao, ErroValidacao } from './formato';
-import { CATEGORIAS_PADRAO } from './categorias-padrao';
+import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
 
 // Parte do repositório dedicada aos grupos (épico #95): criação, entrada por código, consulta.
 // Como em repositorio.ts, as rotas não acessam o banco por fora destas funções.
@@ -128,7 +128,7 @@ export async function detalharGrupo(usuarioId: number, grupoId: number): Promise
   };
 }
 
-/** Cria o grupo com o usuário como host (todos os privilégios) e as categorias padrão. */
+/** Cria o grupo com o usuário como host (todos os privilégios) e as categorias padrão (de gasto e de entrada). */
 export async function criarGrupo(usuarioId: number, nome: unknown): Promise<{ id: number }> {
   const nomeLimpo = typeof nome === 'string' ? nome.trim() : '';
   if (!nomeLimpo) throw new ErroValidacao('Informe o nome do grupo.');
@@ -149,6 +149,7 @@ export async function criarGrupo(usuarioId: number, nome: unknown): Promise<{ id
 
     await tx.insert(membrosGrupo).values({ grupoId: id, usuarioId, ...TODOS_PRIVILEGIOS });
     await tx.insert(categorias).values(CATEGORIAS_PADRAO.map((n, ordem) => ({ grupoId: id, nome: n, ordem })));
+    await tx.insert(categoriasEntrada).values(CATEGORIAS_ENTRADA_PADRAO.map((n, ordem) => ({ grupoId: id, nome: n, ordem })));
     return { id };
   });
 }

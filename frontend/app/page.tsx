@@ -7,6 +7,7 @@ import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, paraNumero } fr
 import { diasDecorridos, mesFinal, noPeriodo, periodoAnterior, rotuloComparacao, rotuloPeriodo, type Periodo } from '../lib/periodo';
 import {
   agruparProdutos,
+  resumirEntradas,
   maioresCompras,
   porDiaDaSemana,
   porFaixaDeHorario,
@@ -71,17 +72,21 @@ export default function Dashboard() {
     return Array.from(meses).sort().reverse();
   }, [transacoes]);
 
+  // As análises de gasto olham só as saídas; as entradas entram no balanço.
+  const saidas = useMemo(() => transacoes.filter((t) => t.tipo !== 'entrada'), [transacoes]);
+  const entradas = useMemo(() => transacoes.filter((t) => t.tipo === 'entrada'), [transacoes]);
+
   const pendentes = useMemo(
-    () => transacoes.filter((t) => t.items?.some((i) => i.categoria === '')).length,
-    [transacoes],
+    () => saidas.filter((t) => t.items?.some((i) => i.categoria === '')).length,
+    [saidas],
   );
 
-  const semFonte = useMemo(() => transacoes.filter((t) => !t.agenteOrigem).length, [transacoes]);
+  const semFonte = useMemo(() => saidas.filter((t) => !t.agenteOrigem).length, [saidas]);
 
   // Total e nº de compras de cada mês (para a evolução e a comparação com o mês anterior).
   const resumoPorMes = useMemo(() => {
     const porMes = new Map<string, { total: number; compras: number }>();
-    for (const t of transacoes) {
+    for (const t of saidas) {
       const mes = mesDaTransacao(t);
       const r = porMes.get(mes) ?? { total: 0, compras: 0 };
       r.total += paraNumero(t.valorTotal);
@@ -89,14 +94,16 @@ export default function Dashboard() {
       porMes.set(mes, r);
     }
     return porMes;
-  }, [transacoes]);
+  }, [saidas]);
 
-  const doPeriodo = useMemo(() => (periodo ? transacoes.filter((t) => noPeriodo(t, periodo)) : []), [transacoes, periodo]);
+  const doPeriodo = useMemo(() => (periodo ? saidas.filter((t) => noPeriodo(t, periodo)) : []), [saidas, periodo]);
   const totalAnterior = useMemo(() => {
     if (!periodo) return 0;
     const anterior = periodoAnterior(periodo);
-    return transacoes.filter((t) => noPeriodo(t, anterior)).reduce((s, t) => s + paraNumero(t.valorTotal), 0);
-  }, [transacoes, periodo]);
+    return saidas.filter((t) => noPeriodo(t, anterior)).reduce((s, t) => s + paraNumero(t.valorTotal), 0);
+  }, [saidas, periodo]);
+  const entradasDoPeriodo = useMemo(() => (periodo ? entradas.filter((t) => noPeriodo(t, periodo)) : []), [entradas, periodo]);
+  const resumoEntradas = useMemo(() => resumirEntradas(entradasDoPeriodo), [entradasDoPeriodo]);
 
   // Meses corridos terminando no mês do período (meses sem compra entram com zero).
   const ultimoMes = periodo ? mesFinal(periodo) : '';
@@ -173,6 +180,10 @@ export default function Dashboard() {
                 Escaneie o QR Code de uma nota fiscal (NFC-e) e o FinScan lê os itens para você.
               </p>
               <LinkBotao href="/nova-transacao" className="mt-6 min-h-12 px-6">Registrar primeira compra</LinkBotao>
+              <p className="mt-4 text-[15px] text-texto-2">
+                Ou comece pelo que você recebe:{' '}
+                <Link href="/nova-entrada" className="font-medium text-acao underline underline-offset-2">registrar uma entrada</Link>
+              </p>
             </>
           ) : (
             <p className="mt-2 text-texto-2">Ainda não há compras aqui.</p>
@@ -213,6 +224,18 @@ export default function Dashboard() {
             </div>
           )}
         </dl>
+
+        {entradas.length > 0 ? (
+          <Balanco entradas={resumoEntradas.total} saidas={totalPeriodo} />
+        ) : (
+          podeRegistrar && (
+            <p className="mt-6 text-[14px] text-texto-3">
+              Quer ver quanto sobra no fim do mês?{' '}
+              <Link href="/nova-entrada" className="font-medium text-acao underline underline-offset-2">Registre suas entradas</Link>{' '}
+              (salário, freelas, reembolsos…).
+            </p>
+          )
+        )}
       </section>
 
       {pendentes > 0 && (
@@ -254,6 +277,17 @@ export default function Dashboard() {
             { nome: 'Sem categoria', valor: semCategoria },
           ]}
         />
+
+        {entradas.length > 0 && (
+          <RankingBarras
+            id="titulo-entradas"
+            titulo="Entradas por categoria"
+            total={resumoEntradas.total}
+            vazio="Nenhuma entrada neste período."
+            linhas={resumoEntradas.categorias}
+            rodape={[{ nome: 'Sem categoria', valor: resumoEntradas.semCategoria }]}
+          />
+        )}
 
         <RankingBarras
           id="titulo-fontes"
@@ -381,6 +415,40 @@ export default function Dashboard() {
         </div>
       )}
     </Estrutura>
+  );
+}
+
+/** Entradas, saídas e saldo do período; só aparece para quem já registrou alguma entrada. */
+function Balanco({ entradas, saidas }: { entradas: number; saidas: number }) {
+  const saldo = entradas - saidas;
+  const pctGasto = entradas > 0 ? Math.round((saidas / entradas) * 100) : null;
+  return (
+    <section aria-labelledby="titulo-balanco" className="mt-6 rounded-lg border border-linha bg-superficie p-4 md:max-w-3xl">
+      <h2 id="titulo-balanco" className="text-[15px] font-semibold">Balanço do período</h2>
+      <dl className="mt-3 grid grid-cols-3 gap-x-6 gap-y-2">
+        <div>
+          <dt className="text-[13px] text-texto-3">Entradas</dt>
+          <dd className="text-[18px] md:text-[20px] font-semibold tabular-nums text-sucesso">{formatarBRL(entradas)}</dd>
+        </div>
+        <div>
+          <dt className="text-[13px] text-texto-3">Saídas</dt>
+          <dd className="text-[18px] md:text-[20px] font-semibold tabular-nums">{formatarBRL(saidas)}</dd>
+        </div>
+        <div>
+          <dt className="text-[13px] text-texto-3">Saldo</dt>
+          <dd className={`text-[18px] md:text-[20px] font-semibold tabular-nums ${saldo < 0 ? 'text-erro' : 'text-sucesso'}`}>
+            {saldo < 0 ? '−' : ''}{formatarBRL(Math.abs(saldo))}
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-3 text-[14px] text-texto-2">
+        {pctGasto === null
+          ? 'Nenhuma entrada registrada neste período.'
+          : saldo < 0
+            ? `Você gastou ${formatarBRL(-saldo)} a mais do que entrou (${pctGasto}% das entradas).`
+            : `Você gastou ${pctGasto}% do que entrou.`}
+      </p>
+    </section>
   );
 }
 

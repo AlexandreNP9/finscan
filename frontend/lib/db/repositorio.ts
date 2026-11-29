@@ -1,9 +1,9 @@
 import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNull, lt, lte, ne, notInArray, sql, type Column } from 'drizzle-orm';
 import { db, type Db } from './index';
-import { agentes, categorias, grupos, itens, sessoes, tentativasAuth, tokensRedefinicao, transacoes, usuarios } from './schema';
+import { agentes, categorias, categoriasEntrada, grupos, itens, sessoes, tentativasAuth, tokensRedefinicao, transacoes, usuarios } from './schema';
 import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora, validarMes } from './formato';
 import type { Privilegios } from './grupos';
-import { CATEGORIAS_PADRAO } from './categorias-padrao';
+import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
 import type { Item, Transacao } from '../../types';
 
 // Camada de acesso a dados. A API continua expondo o mesmo formato da época dos arquivos JSON
@@ -11,7 +11,7 @@ import type { Item, Transacao } from '../../types';
 // então as páginas não precisam saber que existe um banco relacional por trás.
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type TabelaLista = typeof categorias | typeof agentes;
+type TabelaLista = typeof categorias | typeof categoriasEntrada | typeof agentes;
 
 /**
  * De quem são os dados que uma operação lê ou grava: a conta pessoal de um usuário ou um grupo.
@@ -47,7 +47,7 @@ function transacoesDoEscopo(e: Escopo) {
 type Acao = 'registrar' | 'editarTodas' | 'gerenciarListas';
 
 const SEM_PERMISSAO: Record<Acao, string> = {
-  registrar: 'Você não tem permissão para registrar compras neste grupo. Peça ao host.',
+  registrar: 'Você não tem permissão para registrar compras ou entradas neste grupo. Peça ao host.',
   editarTodas: 'Você só pode editar as compras que você registrou neste grupo. Peça ao host para liberar.',
   gerenciarListas: 'Você não tem permissão para alterar categorias, fontes pagadoras ou o objetivo deste grupo. Peça ao host.',
 };
@@ -191,9 +191,10 @@ export async function moverItensParaCategoria(escopo: Escopo, idsItens: unknown,
 /** Transações do escopo (as mais recentes primeiro). */
 export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
   const cabecalhos = await db
-    .select({ ...getTableColumns(transacoes), agente: agentes.nome, usuario: usuarios.nome })
+    .select({ ...getTableColumns(transacoes), agente: agentes.nome, usuario: usuarios.nome, categoriaEntrada: categoriasEntrada.nome })
     .from(transacoes)
     .leftJoin(agentes, eq(transacoes.agenteId, agentes.id))
+    .leftJoin(categoriasEntrada, eq(transacoes.categoriaEntradaId, categoriasEntrada.id))
     .leftJoin(usuarios, eq(transacoes.usuarioId, usuarios.id))
     .where(transacoesDoEscopo(escopo))
     .orderBy(desc(transacoes.id));
@@ -224,6 +225,8 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
 
   return cabecalhos.map((t) => ({
     id: t.id,
+    tipo: t.tipo,
+    categoriaEntrada: t.categoriaEntrada ?? '',
     chaveAcesso: t.chaveAcesso ?? '',
     valorTotal: numericParaBr(t.valorTotal, 2),
     desconto: numericParaBr(t.desconto, 2),
@@ -239,19 +242,22 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
 
 /**
  * Insere uma transação vinda da UI no escopo; o autor é `escopo.usuarioId` (null só no seed sem
- * usuário). Ids de itens enviados pelo cliente são ignorados.
+ * usuário). Ids de itens enviados pelo cliente são ignorados. `tipo: 'entrada'` registra dinheiro
+ * recebido (sem itens); sem `tipo`, é uma saída, como antes.
  */
 export async function criarTransacao(payload: unknown, escopo: Escopo): Promise<number> {
   exigirPermissao(escopo, 'registrar');
   const p = exigirObjeto(payload, 'transação');
+  const tipo = lerTipo(p.tipo);
   const itensEntrada = exigirItens(p.items);
+  validarEntrada(tipo, p, itensEntrada);
 
   return db.transaction(async (tx) => {
-    const cabecalho = await lerCabecalho(tx, p, escopo);
+    const cabecalho = await lerCabecalho(tx, p, escopo, tipo);
     const grupoId = escopo.tipo === 'grupo' ? escopo.grupoId : null;
     const [{ id }] = await tx
       .insert(transacoes)
-      .values({ ...cabecalho, usuarioId: escopo.usuarioId, grupoId })
+      .values({ ...cabecalho, tipo, usuarioId: escopo.usuarioId, grupoId })
       .returning({ id: transacoes.id });
     const categoriaIds = await resolverCategorias(tx, itensEntrada, escopo);
     if (itensEntrada.length > 0) {
@@ -263,7 +269,8 @@ export async function criarTransacao(payload: unknown, escopo: Escopo): Promise<
 
 /**
  * Substitui cabeçalho e itens de uma transação existente. Itens cujo `id` já pertence à transação
- * são atualizados, os demais são inseridos e os que sumiram do payload são removidos.
+ * são atualizados, os demais são inseridos e os que sumiram do payload são removidos. O tipo
+ * (saída/entrada) é o gravado; o do payload é ignorado.
  * Retorna false se a transação não existir ou não pertencer ao escopo.
  */
 export async function atualizarTransacao(payload: unknown, escopo: Escopo): Promise<boolean> {
@@ -275,7 +282,7 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
   return db.transaction(async (tx) => {
     // Dono primeiro: transação de outro escopo é "não encontrada", sem validar o resto do payload.
     const [existente] = await tx
-      .select({ id: transacoes.id, autorId: transacoes.usuarioId })
+      .select({ id: transacoes.id, autorId: transacoes.usuarioId, tipo: transacoes.tipo })
       .from(transacoes)
       .where(and(eq(transacoes.id, transacaoId), transacoesDoEscopo(escopo)));
     if (!existente) return false;
@@ -283,10 +290,15 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
     if (escopo.tipo === 'grupo' && (escopo.somenteLeitura || existente.autorId !== escopo.usuarioId)) {
       exigirPermissao(escopo, 'editarTodas');
     }
+    validarEntrada(existente.tipo, p, itensEntrada);
 
-    // Payload sem `mesReferencia` (cliente que não conhece o campo) mantém o valor gravado.
-    const { mesReferencia, ...resto } = await lerCabecalho(tx, p, escopo);
-    const cabecalho = 'mesReferencia' in p ? { ...resto, mesReferencia } : resto;
+    // Payload sem `mesReferencia`/`categoriaEntrada` (cliente que não conhece o campo) mantém o valor gravado.
+    const { mesReferencia, categoriaEntradaId, ...resto } = await lerCabecalho(tx, p, escopo, existente.tipo);
+    const cabecalho = {
+      ...resto,
+      ...('mesReferencia' in p ? { mesReferencia } : {}),
+      ...('categoriaEntrada' in p || existente.tipo === 'saida' ? { categoriaEntradaId } : {}),
+    };
     await tx.update(transacoes).set(cabecalho).where(eq(transacoes.id, transacaoId));
 
     const existentes = new Set(
@@ -485,7 +497,7 @@ export async function criarUsuario(nome: unknown, email: unknown, senhaHash: str
     throw new ErroValidacao('E-mail inválido.');
   }
 
-  // Usuário e categorias padrão juntos: não pode existir conta sem a lista inicial.
+  // Usuário e categorias padrão (de gasto e de entrada) juntos: não pode existir conta sem a lista inicial.
   return db.transaction(async (tx) => {
     const [criado] = await tx
       .insert(usuarios)
@@ -494,6 +506,7 @@ export async function criarUsuario(nome: unknown, email: unknown, senhaHash: str
       .returning({ id: usuarios.id, nome: usuarios.nome, email: usuarios.email });
     if (!criado) throw new ErroValidacao('E-mail já cadastrado.');
     await tx.insert(categorias).values(CATEGORIAS_PADRAO.map((nome, ordem) => ({ usuarioId: criado.id, nome, ordem })));
+    await tx.insert(categoriasEntrada).values(CATEGORIAS_ENTRADA_PADRAO.map((nome, ordem) => ({ usuarioId: criado.id, nome, ordem })));
     return criado;
   });
 }
@@ -672,7 +685,24 @@ function texto(valor: unknown): string {
   return typeof valor === 'string' ? valor.trim() : valor === undefined || valor === null ? '' : String(valor).trim();
 }
 
-async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo) {
+type TipoTransacao = 'saida' | 'entrada';
+
+function lerTipo(valor: unknown): TipoTransacao {
+  if (valor === undefined || valor === null || valor === '' || valor === 'saida') return 'saida';
+  if (valor === 'entrada') return 'entrada';
+  throw new ErroValidacao('"tipo" deve ser "saida" ou "entrada".');
+}
+
+/** Entrada não tem itens e precisa de descrição e de um valor maior que zero. */
+function validarEntrada(tipo: TipoTransacao, p: Objeto, itensEntrada: Objeto[]): void {
+  if (tipo !== 'entrada') return;
+  if (itensEntrada.length > 0) throw new ErroValidacao('Entrada não tem itens.');
+  if (!texto(p.estabelecimento)) throw new ErroValidacao('Descreva a entrada.');
+  const valor = brParaNumeric(p.valorTotal, 'valorTotal');
+  if (valor === null || Number(valor) <= 0) throw new ErroValidacao('O valor da entrada precisa ser maior que zero.');
+}
+
+async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo, tipo: TipoTransacao) {
   const nomeAgente = texto(p.agenteOrigem);
   let agenteId: number | null = null;
   if (nomeAgente) {
@@ -684,19 +714,32 @@ async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo) {
     agenteId = agente.id;
   }
 
+  // Categoria de entrada só vale para entradas; numa saída, a categoria fica nos itens.
+  const nomeCategoriaEntrada = tipo === 'entrada' ? texto(p.categoriaEntrada) : '';
+  let categoriaEntradaId: number | null = null;
+  if (nomeCategoriaEntrada) {
+    const [categoria] = await tx
+      .select({ id: categoriasEntrada.id })
+      .from(categoriasEntrada)
+      .where(and(doEscopo(categoriasEntrada, escopo), eq(categoriasEntrada.nome, nomeCategoriaEntrada)));
+    if (!categoria) throw new ErroValidacao(`Categoria de entrada "${nomeCategoriaEntrada}" não está cadastrada.`);
+    categoriaEntradaId = categoria.id;
+  }
+
   const dataEmissao = validarData(p.dataEmissao);
   const mesReferencia = validarMes(p.mesReferencia);
 
   return {
-    chaveAcesso: texto(p.chaveAcesso) || null,
+    chaveAcesso: (tipo === 'saida' && texto(p.chaveAcesso)) || null,
     estabelecimento: texto(p.estabelecimento),
     valorTotal: brParaNumeric(p.valorTotal, 'valorTotal') ?? '0',
-    desconto: brParaNumeric(p.desconto, 'desconto') ?? '0',
+    desconto: (tipo === 'saida' && brParaNumeric(p.desconto, 'desconto')) || '0',
     dataEmissao,
     horaEmissao: validarHora(p.horaEmissao),
     // Igual ao mês da nota = sem referência própria (null), para continuar seguindo a data.
     mesReferencia: mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
     agenteId,
+    categoriaEntradaId,
   };
 }
 

@@ -453,8 +453,7 @@ function EditarCabecalho({
             </div>
           </div>
         )}
-        {/* Transferência não entra nas análises por mês, então não tem mês de referência. */}
-        {!transferencia && <div>
+        <div>
           <label htmlFor={idMes} className="block text-[13px] text-texto-3">Conta no mês</label>
           <input
             id={idMes}
@@ -463,7 +462,7 @@ function EditarCabecalho({
             onChange={(e) => setMes(e.target.value)}
             className="mt-1 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
           />
-        </div>}
+        </div>
         {alterou && (
           <Botao onClick={salvar} disabled={salvando}>
             {salvando ? <><Spinner /> Salvando…</> : 'Salvar'}

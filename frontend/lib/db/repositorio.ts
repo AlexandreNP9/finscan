@@ -825,8 +825,7 @@ async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo, tipo: TipoTransac
     dataEmissao,
     horaEmissao: validarHora(p.horaEmissao),
     // Igual ao mês da nota = sem referência própria (null), para continuar seguindo a data.
-    // Transferência não entra nas análises por mês, então não tem mês de referência.
-    mesReferencia: tipo !== 'transferencia' && mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
+    mesReferencia: mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
     agenteId,
     agenteDestinoId,
     categoriaEntradaId,

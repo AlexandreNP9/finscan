@@ -37,6 +37,9 @@ export default function NovaTransferencia() {
   // null = hoje, até o usuário escolher outra data.
   const [dataEscolhida, setData] = useState<string | null>(null);
   const data = dataEscolhida ?? dataDeHoje;
+  // null = acompanha o mês da data, até o usuário escolher outro.
+  const [mesReferencia, setMesReferencia] = useState<string | null>(null);
+  const mesEscolhido = mesReferencia || data.substring(0, 7);
 
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [agentesCarregados, setAgentesCarregados] = useState(false);
@@ -66,6 +69,7 @@ export default function NovaTransferencia() {
     setValor('');
     setDescricao('');
     setData(null);
+    setMesReferencia(null);
     setErros({});
     setErroSalvar('');
     setSalvando(false);
@@ -95,6 +99,7 @@ export default function NovaTransferencia() {
       valorTotal: centavosParaBR(paraCentavos(valor)!),
       dataEmissao: data,
       horaEmissao: '',
+      mesReferencia: mesEscolhido,
       agenteOrigem: origem,
       agenteDestino: destino,
       items: [],
@@ -203,7 +208,22 @@ export default function NovaTransferencia() {
             {erros.data && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.data}</p>}
           </div>
 
-          <div className="sm:col-span-2">
+          <div>
+            <label htmlFor="mes-referencia" className={rotulo}>Conta no mês</label>
+            <input
+              id="mes-referencia"
+              type="month"
+              value={mesEscolhido}
+              onChange={(e) => setMesReferencia(e.target.value)}
+              aria-describedby="mes-referencia-dica"
+              className={campo}
+            />
+            <p id="mes-referencia-dica" className="mt-1.5 text-[13px] text-texto-3">
+              Em que mês a transferência aparece no histórico. O saldo das contas muda na data da transferência.
+            </p>
+          </div>
+
+          <div>
             <label htmlFor="descricao" className={rotulo}>Descrição <span className="font-normal text-texto-3">(opcional)</span></label>
             <input
               id="descricao"

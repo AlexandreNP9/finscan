@@ -252,3 +252,56 @@ export function porFaixaDeHorario(transacoes: Transacao[]): { faixas: Fatia[]; s
   }
   return { faixas, semHorario };
 }
+
+// ---------- Gráficos ----------
+
+export const SEM_CATEGORIA = 'Sem categoria';
+export const OUTRAS = 'Outras';
+
+/**
+ * Partes da barra segmentada "Para onde foi o dinheiro": as `max` maiores categorias e o resto
+ * (outras categorias + itens sem categoria) somado em "Outras". `categorias` já vem ordenado.
+ */
+export function composicaoPorCategoria(categorias: Linha[], semCategoria: number, max = 5): Linha[] {
+  const principais = categorias.slice(0, max);
+  const resto = categorias.slice(max).reduce((s, c) => s + c.valor, 0) + semCategoria;
+  return resto > 0.005 ? [...principais, { nome: OUTRAS, valor: resto }] : principais;
+}
+
+export type EntradasSaidasMes = { mes: string; entradas: number; saidas: number };
+
+/** Entradas e saídas de cada mês pedido (pelo mês da transação; transferências ficam de fora). */
+export function entradasSaidasPorMes(transacoes: Transacao[], meses: string[]): EntradasSaidasMes[] {
+  const porMes = new Map(meses.map((mes) => [mes, { mes, entradas: 0, saidas: 0 }]));
+  for (const t of transacoes) {
+    const m = porMes.get(t.mesReferencia || t.dataEmissao.substring(0, 7));
+    if (!m) continue;
+    const tipo = t.tipo ?? 'saida';
+    if (tipo === 'entrada') m.entradas += paraNumero(t.valorTotal);
+    else if (tipo === 'saida') m.saidas += paraNumero(t.valorTotal);
+  }
+  return meses.map((mes) => porMes.get(mes)!);
+}
+
+export type GastoDia = { total: number; compras: Transacao[] };
+
+/**
+ * Gasto de cada dia de `mes` ("AAAA-MM"), pela data da compra, para o calendário. Recebe as
+ * compras do período (que segue o mês de referência): as que têm data fora do mês, ou nenhuma
+ * data, não cabem no calendário e são contadas em `fora`.
+ */
+export function gastoPorDia(compras: Transacao[], mes: string): { dias: Map<string, GastoDia>; fora: number } {
+  const dias = new Map<string, GastoDia>();
+  let fora = 0;
+  for (const t of compras) {
+    if (!t.dataEmissao.startsWith(mes)) {
+      fora++;
+      continue;
+    }
+    const d = dias.get(t.dataEmissao) ?? { total: 0, compras: [] };
+    d.total += paraNumero(t.valorTotal);
+    d.compras.push(t);
+    dias.set(t.dataEmissao, d);
+  }
+  return { dias, fora };
+}

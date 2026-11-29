@@ -7,6 +7,9 @@ import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, paraNumero } fr
 import { diasDecorridos, mesFinal, noPeriodo, periodoAnterior, rotuloComparacao, rotuloPeriodo, type Periodo } from '../lib/periodo';
 import {
   agruparProdutos,
+  composicaoPorCategoria,
+  entradasSaidasPorMes,
+  gastoPorDia,
   resumirEntradas,
   maioresCompras,
   porDiaDaSemana,
@@ -20,7 +23,6 @@ import {
 import Estrutura from '../components/Estrutura';
 import Aviso from '../components/Aviso';
 import { LinkBotao } from '../components/Botao';
-import { CloseIcon } from '../components/icons';
 import type { SaldoConta, Transacao } from '../types';
 import { formatarSaldo } from '../components/SaldosContas';
 import EvolucaoMensal, { type PontoMes } from '../components/painel/EvolucaoMensal';
@@ -28,6 +30,10 @@ import RankingBarras from '../components/painel/RankingBarras';
 import SeletorPeriodo from '../components/painel/SeletorPeriodo';
 import VariacaoPrecos from '../components/painel/VariacaoPrecos';
 import QuandoGasta from '../components/painel/QuandoGasta';
+import BarraSegmentada from '../components/painel/BarraSegmentada';
+import EntradasSaidasMensal from '../components/painel/EntradasSaidasMensal';
+import CalendarioGastos from '../components/painel/CalendarioGastos';
+import Detalhe from '../components/painel/Detalhe';
 import { podeRegistrarNo, useContexto } from '../lib/contexto-cliente';
 
 const MAX_CATEGORIAS = 5;
@@ -46,6 +52,8 @@ export default function Dashboard() {
   const [erro, setErro] = useState('');
   const [periodo, setPeriodo] = useState<Periodo | null>(null);
   const [categoriaDetalhe, setCategoriaDetalhe] = useState<string | null>(null);
+  // Dia do calendário aberto ("AAAA-MM-DD").
+  const [diaDetalhe, setDiaDetalhe] = useState<string | null>(null);
   const podeRegistrar = podeRegistrarNo(useContexto());
   const [saldos, setSaldos] = useState<SaldoConta[]>([]);
 
@@ -153,12 +161,13 @@ export default function Dashboard() {
 
   const totalDetalhe = itensDetalhados.reduce((s, i) => s + i.valor, 0);
 
-  useEffect(() => {
-    if (!categoriaDetalhe) return;
-    const fechar = (e: KeyboardEvent) => e.key === 'Escape' && setCategoriaDetalhe(null);
-    document.addEventListener('keydown', fechar);
-    return () => document.removeEventListener('keydown', fechar);
-  }, [categoriaDetalhe]);
+  const composicao = useMemo(() => composicaoPorCategoria(categorias, semCategoria), [categorias, semCategoria]);
+  const mesesEvolucao = evolucao.map((p) => p.mes).join(',');
+  const entradasSaidas = useMemo(() => entradasSaidasPorMes(transacoes, mesesEvolucao ? mesesEvolucao.split(',') : []), [transacoes, mesesEvolucao]);
+  // O calendário só faz sentido para um mês.
+  const calendario = useMemo(() => (periodo?.tipo === 'mes' ? gastoPorDia(doPeriodo, periodo.mes) : null), [periodo, doPeriodo]);
+  const comprasDoDia = (diaDetalhe && calendario?.dias.get(diaDetalhe)?.compras) || [];
+
 
   if (isLoading) {
     return (
@@ -266,13 +275,25 @@ export default function Dashboard() {
         </Aviso>
       )}
 
-      <div className="mt-10 md:max-w-2xl">
+      <div className={`mt-10 grid gap-10 ${entradas.length > 0 ? 'lg:grid-cols-2 lg:gap-x-12' : 'md:max-w-2xl'}`}>
         <EvolucaoMensal
           pontos={evolucao}
           selecionado={periodo?.tipo === 'mes' ? periodo.mes : ''}
           podeSelecionar={(mes) => mesesDisponiveis.includes(mes)}
           aoSelecionar={(mes) => setPeriodo({ tipo: 'mes', mes })}
         />
+        {entradas.length > 0 && (
+          <EntradasSaidasMensal
+            pontos={entradasSaidas}
+            selecionado={periodo?.tipo === 'mes' ? periodo.mes : ''}
+            podeSelecionar={(mes) => mesesDisponiveis.includes(mes)}
+            aoSelecionar={(mes) => setPeriodo({ tipo: 'mes', mes })}
+          />
+        )}
+      </div>
+
+      <div className="mt-10 md:max-w-3xl">
+        <BarraSegmentada partes={composicao} total={totalPeriodo} aoClicar={setCategoriaDetalhe} />
       </div>
 
       <div className="mt-10 grid gap-10 lg:grid-cols-2 lg:gap-x-12">
@@ -376,8 +397,11 @@ export default function Dashboard() {
         <VariacaoPrecos variacoes={variacoes} />
       </div>
 
-      <div className="mt-14 md:max-w-2xl">
+      <div className={`mt-14 grid gap-10 ${calendario ? 'lg:grid-cols-2 lg:gap-x-12' : 'md:max-w-2xl'}`}>
         <QuandoGasta dias={dias} faixas={horarios.faixas} semHorario={horarios.semHorario} total={totalPeriodo} />
+        {calendario && periodo?.tipo === 'mes' && (
+          <CalendarioGastos mes={periodo.mes} dias={calendario.dias} fora={calendario.fora} aoEscolherDia={setDiaDetalhe} />
+        )}
       </div>
 
       <Link href="/historico" className="mt-6 inline-flex min-h-11 items-center text-[15px] font-medium text-acao hover:underline underline-offset-2">
@@ -385,44 +409,31 @@ export default function Dashboard() {
       </Link>
 
       {categoriaDetalhe && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40 md:p-4"
-          onClick={() => setCategoriaDetalhe(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="titulo-detalhe"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-xl max-h-[85vh] flex flex-col bg-superficie rounded-t-xl md:rounded-xl shadow-sm"
-          >
-            <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3 border-b border-linha">
-              <div>
-                <h2 id="titulo-detalhe" className="text-[17px] font-semibold">{categoriaDetalhe}</h2>
-                <p className="text-[14px] text-texto-3">{periodo && rotuloPeriodo(periodo)} · <span className="tabular-nums">{formatarBRL(totalDetalhe)}</span></p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCategoriaDetalhe(null)}
-                aria-label="Fechar"
-                className="w-10 h-10 -mr-2 flex items-center justify-center rounded-lg text-texto-3 hover:bg-black/5"
-              >
-                <CloseIcon />
-              </button>
-            </div>
-            <ul className="overflow-y-auto divide-y divide-linha px-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-              {itensDetalhados.map((item) => (
-                <li key={item.chave} className="py-3 flex items-baseline justify-between gap-4">
-                  <span className="min-w-0">
-                    <span className="block text-[15px] truncate">{item.descricao}</span>
-                    <span className="block text-[13px] text-texto-3 truncate">{item.estabelecimento} · {formatarData(item.data)}</span>
-                  </span>
-                  <span className="valor text-[15px]">{formatarBRL(item.valor)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <Detalhe
+          titulo={categoriaDetalhe}
+          subtitulo={`${periodo ? rotuloPeriodo(periodo) : ''} · ${formatarBRL(totalDetalhe)}`}
+          linhas={itensDetalhados.map((item) => ({
+            chave: item.chave,
+            titulo: item.descricao,
+            subtitulo: `${item.estabelecimento} · ${formatarData(item.data)}`,
+            valor: item.valor,
+          }))}
+          aoFechar={() => setCategoriaDetalhe(null)}
+        />
+      )}
+
+      {diaDetalhe && (
+        <Detalhe
+          titulo={new Date(`${diaDetalhe}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
+          subtitulo={`${plural(comprasDoDia.length, 'compra', 'compras')} · ${formatarBRL(comprasDoDia.reduce((s, t) => s + paraNumero(t.valorTotal), 0))}`}
+          linhas={comprasDoDia.map((t) => ({
+            chave: String(t.id),
+            titulo: t.estabelecimento || SEM_ESTABELECIMENTO,
+            subtitulo: [t.horaEmissao, t.agenteOrigem || 'sem conta'].filter(Boolean).join(' · '),
+            valor: paraNumero(t.valorTotal),
+          }))}
+          aoFechar={() => setDiaDetalhe(null)}
+        />
       )}
     </Estrutura>
   );

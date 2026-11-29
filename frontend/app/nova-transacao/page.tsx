@@ -284,6 +284,14 @@ export default function NovaTransacao() {
               Registrar entrada
             </LinkBotao>
           </div>
+
+          <div className="mt-8 pt-6 border-t border-linha">
+            <h2 className="text-[15px] font-semibold">Moveu dinheiro entre suas contas?</h2>
+            <p className="mt-1 text-[14px] text-texto-3">Ex.: da conta salário para a conta corrente. Não conta como gasto nem como entrada.</p>
+            <LinkBotao variante="secundario" href="/nova-transferencia" className="mt-4 w-full">
+              Transferir entre contas
+            </LinkBotao>
+          </div>
         </div>
       )}
 

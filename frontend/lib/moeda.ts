@@ -69,3 +69,16 @@ export function deslocarMes(mesAno: string, delta: number): string {
   const d = new Date(ano, mes - 1 + delta);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+
+/** Como `paraCentavos`, aceitando sinal de menos ("-120,50", saldo negativo). */
+export function paraCentavosComSinal(texto: string): number | null {
+  const t = texto.trim();
+  const negativo = /^[-−]/.test(t);
+  const centavos = paraCentavos(negativo ? t.slice(1) : t);
+  return centavos === null ? null : negativo ? -centavos : centavos;
+}
+
+/** -12050 → "-120,50" (formato da API, com sinal). */
+export function centavosComSinalParaBR(centavos: number): string {
+  return `${centavos < 0 ? '-' : ''}${centavosParaBR(Math.abs(centavos))}`;
+}

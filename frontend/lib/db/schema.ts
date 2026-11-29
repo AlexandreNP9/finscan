@@ -47,6 +47,10 @@ export const agentes = pgTable(
     grupoId: integer('grupo_id').references((): AnyPgColumn => grupos.id, { onDelete: 'cascade' }),
     nome: text('nome').notNull(),
     ordem: integer('ordem').notNull().default(0),
+    // Saldo da conta ao fim do dia `saldo_inicial_em`, informado pelo usuário (ex.: do extrato).
+    // O saldo atual soma a ele as movimentações com data posterior. Null = saldo não informado.
+    saldoInicial: numeric('saldo_inicial', { precision: 12, scale: 2 }),
+    saldoInicialEm: date('saldo_inicial_em', { mode: 'string' }),
   },
   (t) => [
     unique('agentes_dono_nome_unique').on(t.usuarioId, t.grupoId, t.nome).nullsNotDistinct(),
@@ -117,8 +121,10 @@ export const tentativasAuth = pgTable(
 export const transacoes = pgTable('transacoes', {
   id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
   // 'saida' = compra/gasto (com itens); 'entrada' = dinheiro recebido (sem itens, valor em
-  // `valor_total`, categoria em `categoria_entrada_id`). Não muda depois de registrada.
-  tipo: text('tipo', { enum: ['saida', 'entrada'] }).notNull().default('saida'),
+  // `valor_total`, categoria em `categoria_entrada_id`); 'transferencia' = dinheiro movido entre
+  // contas próprias (sem itens, de `agente_id` para `agente_destino_id`; fora das análises de gasto
+  // e de entrada). Não muda depois de registrada.
+  tipo: text('tipo', { enum: ['saida', 'entrada', 'transferencia'] }).notNull().default('saida'),
   chaveAcesso: text('chave_acesso'),
   estabelecimento: text('estabelecimento').notNull().default(''),
   valorTotal: numeric('valor_total', { precision: 12, scale: 2 }).notNull().default('0'),
@@ -131,8 +137,10 @@ export const transacoes = pgTable('transacoes', {
   // Só entradas. Remover a categoria da lista deixa a entrada sem categoria.
   categoriaEntradaId: integer('categoria_entrada_id').references(() => categoriasEntrada.id, { onDelete: 'set null' }),
   // Remover um agente da lista não apaga as transações; elas ficam sem agente. Na entrada, é a
-  // conta onde o dinheiro caiu.
+  // conta onde o dinheiro caiu; na transferência, a conta de origem.
   agenteId: integer('agente_id').references(() => agentes.id, { onDelete: 'set null' }),
+  // Só transferências: a conta que recebeu. Remover a conta deixa esse lado vazio.
+  agenteDestinoId: integer('agente_destino_id').references(() => agentes.id, { onDelete: 'set null' }),
   // Quem registrou a transação. Null = transação anterior à autenticação, ainda não atribuída
   // (ver `pnpm db:atribuir`).
   usuarioId: integer('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),

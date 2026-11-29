@@ -6,6 +6,9 @@ import EditorLista, { useListaServidor, type ChaveLista } from './EditorLista';
 import Botao, { Spinner } from './Botao';
 import Aviso from './Aviso';
 
+/** Disparado depois de salvar uma lista (detail = chave), para quem depende dela recarregar (ex.: saldos). */
+export const EVENTO_LISTA_SALVA = 'finscan:lista-salva';
+
 type Props = {
   chave: ChaveLista;
   titulo: string;
@@ -39,6 +42,7 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
     const erro = await lista.salvar();
     setSalvando(false);
     setResultado(erro ? { tipo: 'erro', texto: erro } : { tipo: 'sucesso', texto: 'Alterações salvas.' });
+    if (!erro) window.dispatchEvent(new CustomEvent(EVENTO_LISTA_SALVA, { detail: chave }));
   };
 
   return (

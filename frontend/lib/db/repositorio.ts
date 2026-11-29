@@ -1,10 +1,14 @@
-import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNull, lt, lte, ne, notInArray, sql, type Column } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { and, asc, count, desc, eq, getTableColumns, gt, inArray, isNull, lt, lte, ne, notInArray, or, sql, type Column } from 'drizzle-orm';
 import { db, type Db } from './index';
 import { agentes, categorias, categoriasEntrada, grupos, itens, sessoes, tentativasAuth, tokensRedefinicao, transacoes, usuarios } from './schema';
 import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora, validarMes } from './formato';
 import type { Privilegios } from './grupos';
 import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
-import type { Item, Transacao } from '../../types';
+import type { Item, SaldoConta, Transacao } from '../../types';
+
+/** Conta de destino de uma transferência (segundo join em `agentes`). */
+const agentesDestino = alias(agentes, 'agentes_destino');
 
 // Camada de acesso a dados. A API continua expondo o mesmo formato da época dos arquivos JSON
 // (valores em string no padrão brasileiro, `categoria: ''` para item pendente, nomes em vez de ids),
@@ -191,9 +195,16 @@ export async function moverItensParaCategoria(escopo: Escopo, idsItens: unknown,
 /** Transações do escopo (as mais recentes primeiro). */
 export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
   const cabecalhos = await db
-    .select({ ...getTableColumns(transacoes), agente: agentes.nome, usuario: usuarios.nome, categoriaEntrada: categoriasEntrada.nome })
+    .select({
+      ...getTableColumns(transacoes),
+      agente: agentes.nome,
+      agenteDestino: agentesDestino.nome,
+      usuario: usuarios.nome,
+      categoriaEntrada: categoriasEntrada.nome,
+    })
     .from(transacoes)
     .leftJoin(agentes, eq(transacoes.agenteId, agentes.id))
+    .leftJoin(agentesDestino, eq(transacoes.agenteDestinoId, agentesDestino.id))
     .leftJoin(categoriasEntrada, eq(transacoes.categoriaEntradaId, categoriasEntrada.id))
     .leftJoin(usuarios, eq(transacoes.usuarioId, usuarios.id))
     .where(transacoesDoEscopo(escopo))
@@ -235,6 +246,7 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
     horaEmissao: t.horaEmissao ? t.horaEmissao.slice(0, 5) : '',
     mesReferencia: t.mesReferencia ?? '',
     agenteOrigem: t.agente ?? '',
+    agenteDestino: t.agenteDestino ?? '',
     usuario: t.usuario ?? '',
     items: itensPorTransacao.get(t.id) ?? [],
   }));
@@ -250,7 +262,7 @@ export async function criarTransacao(payload: unknown, escopo: Escopo): Promise<
   const p = exigirObjeto(payload, 'transação');
   const tipo = lerTipo(p.tipo);
   const itensEntrada = exigirItens(p.items);
-  validarEntrada(tipo, p, itensEntrada);
+  validarTipo(tipo, p, itensEntrada);
 
   return db.transaction(async (tx) => {
     const cabecalho = await lerCabecalho(tx, p, escopo, tipo);
@@ -290,7 +302,7 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
     if (escopo.tipo === 'grupo' && (escopo.somenteLeitura || existente.autorId !== escopo.usuarioId)) {
       exigirPermissao(escopo, 'editarTodas');
     }
-    validarEntrada(existente.tipo, p, itensEntrada);
+    validarTipo(existente.tipo, p, itensEntrada);
 
     // Payload sem `mesReferencia`/`categoriaEntrada` (cliente que não conhece o campo) mantém o valor gravado.
     const { mesReferencia, categoriaEntradaId, ...resto } = await lerCabecalho(tx, p, escopo, existente.tipo);
@@ -344,6 +356,67 @@ export async function excluirTransacao(id: unknown, escopo: Escopo): Promise<boo
     await tx.delete(transacoes).where(eq(transacoes.id, id));
     return true;
   });
+}
+
+// ---------- Saldos das contas (agentes) ----------
+
+/**
+ * Saldo atual de cada conta do escopo, na ordem da lista: o saldo informado (0 se não houver) +
+ * entradas e transferências recebidas − saídas e transferências enviadas. Com saldo informado,
+ * só contam as movimentações com data posterior a ele (ou sem data). Para ex-membro, só as
+ * transações visíveis (`transacoesDoEscopo`). A soma é feita em `numeric` no banco.
+ */
+export async function listarSaldos(escopo: Escopo): Promise<SaldoConta[]> {
+  const linhas = await db
+    .select({
+      nome: agentes.nome,
+      saldoInicialEm: agentes.saldoInicialEm,
+      informado: sql<boolean>`${agentes.saldoInicial} is not null`,
+      saldo: sql<string>`coalesce(${agentes.saldoInicial}, 0) + coalesce(sum(case
+        when ${transacoes.tipo} = 'entrada' then ${transacoes.valorTotal}
+        when ${transacoes.tipo} = 'transferencia' and ${transacoes.agenteDestinoId} = ${agentes.id} then ${transacoes.valorTotal}
+        else -${transacoes.valorTotal}
+      end), 0)`,
+    })
+    .from(agentes)
+    .leftJoin(
+      transacoes,
+      and(
+        or(eq(transacoes.agenteId, agentes.id), eq(transacoes.agenteDestinoId, agentes.id)),
+        transacoesDoEscopo(escopo),
+        or(isNull(agentes.saldoInicialEm), isNull(transacoes.dataEmissao), gt(transacoes.dataEmissao, agentes.saldoInicialEm)),
+      ),
+    )
+    .where(doEscopo(agentes, escopo))
+    .groupBy(agentes.id)
+    .orderBy(asc(agentes.ordem), asc(agentes.id));
+
+  return linhas.map((l) => ({
+    nome: l.nome,
+    saldo: numericParaBr(l.saldo, 2),
+    saldoInformado: l.informado,
+    referencia: l.saldoInicialEm ?? '',
+  }));
+}
+
+/**
+ * Grava o saldo da conta ao fim do dia `data` (ex.: copiado do extrato). Substitui o anterior;
+ * só as movimentações depois dessa data passam a alterar o saldo. Aceita negativo (cartão,
+ * cheque especial). Mesma permissão de editar as listas.
+ */
+export async function definirSaldoInicial(escopo: Escopo, nome: unknown, saldo: unknown, data: unknown): Promise<void> {
+  exigirPermissao(escopo, 'gerenciarListas');
+  const valor = brParaNumeric(saldo, 'saldo');
+  if (valor === null) throw new ErroValidacao('Informe o saldo.');
+  const dia = validarData(data);
+  if (!dia) throw new ErroValidacao('Informe a data do saldo.');
+  const nomeConta = texto(nome);
+  const atualizados = await db
+    .update(agentes)
+    .set({ saldoInicial: valor, saldoInicialEm: dia })
+    .where(and(doEscopo(agentes, escopo), eq(agentes.nome, nomeConta)))
+    .returning({ id: agentes.id });
+  if (atualizados.length === 0) throw new ErroValidacao(`Agente "${nomeConta}" não está cadastrado.`);
 }
 
 export type ResumoNovasCategorias = {
@@ -423,6 +496,7 @@ export async function atribuirDadosSemDono(usuarioId: number): Promise<ResumoAtr
     });
     const ag = await atribuirListaSemDono(tx, agentes, usuarioId, async (de, para) => {
       await tx.update(transacoes).set({ agenteId: para }).where(eq(transacoes.agenteId, de));
+      await tx.update(transacoes).set({ agenteDestinoId: para }).where(eq(transacoes.agenteDestinoId, de));
     });
     const trans = await tx
       .update(transacoes)
@@ -685,34 +759,48 @@ function texto(valor: unknown): string {
   return typeof valor === 'string' ? valor.trim() : valor === undefined || valor === null ? '' : String(valor).trim();
 }
 
-type TipoTransacao = 'saida' | 'entrada';
+type TipoTransacao = 'saida' | 'entrada' | 'transferencia';
 
 function lerTipo(valor: unknown): TipoTransacao {
   if (valor === undefined || valor === null || valor === '' || valor === 'saida') return 'saida';
-  if (valor === 'entrada') return 'entrada';
-  throw new ErroValidacao('"tipo" deve ser "saida" ou "entrada".');
+  if (valor === 'entrada' || valor === 'transferencia') return valor;
+  throw new ErroValidacao('"tipo" deve ser "saida", "entrada" ou "transferencia".');
 }
 
-/** Entrada não tem itens e precisa de descrição e de um valor maior que zero. */
-function validarEntrada(tipo: TipoTransacao, p: Objeto, itensEntrada: Objeto[]): void {
-  if (tipo !== 'entrada') return;
-  if (itensEntrada.length > 0) throw new ErroValidacao('Entrada não tem itens.');
-  if (!texto(p.estabelecimento)) throw new ErroValidacao('Descreva a entrada.');
+/**
+ * Entrada e transferência não têm itens e precisam de valor maior que zero. Entrada precisa de
+ * descrição; transferência, de contas de origem e destino diferentes (a descrição é opcional).
+ */
+function validarTipo(tipo: TipoTransacao, p: Objeto, itensEntrada: Objeto[]): void {
+  if (tipo === 'saida') return;
+  const nome = tipo === 'entrada' ? 'Entrada' : 'Transferência';
+  if (itensEntrada.length > 0) throw new ErroValidacao(`${nome} não tem itens.`);
+  if (tipo === 'entrada' && !texto(p.estabelecimento)) throw new ErroValidacao('Descreva a entrada.');
+  if (tipo === 'transferencia') {
+    const origem = texto(p.agenteOrigem);
+    const destino = texto(p.agenteDestino);
+    if (!origem || !destino) throw new ErroValidacao('Escolha a conta de origem e a de destino.');
+    if (origem === destino) throw new ErroValidacao('A conta de origem e a de destino precisam ser diferentes.');
+  }
   const valor = brParaNumeric(p.valorTotal, 'valorTotal');
-  if (valor === null || Number(valor) <= 0) throw new ErroValidacao('O valor da entrada precisa ser maior que zero.');
+  if (valor === null || Number(valor) <= 0) throw new ErroValidacao(`O valor da ${nome.toLowerCase()} precisa ser maior que zero.`);
+}
+
+/** Id do agente do escopo com esse nome; '' = nenhum (null); nome desconhecido → erro. */
+async function resolverAgente(tx: Tx, nome: string, escopo: Escopo): Promise<number | null> {
+  if (!nome) return null;
+  const [agente] = await tx
+    .select({ id: agentes.id })
+    .from(agentes)
+    .where(and(doEscopo(agentes, escopo), eq(agentes.nome, nome)));
+  if (!agente) throw new ErroValidacao(`Agente "${nome}" não está cadastrado.`);
+  return agente.id;
 }
 
 async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo, tipo: TipoTransacao) {
-  const nomeAgente = texto(p.agenteOrigem);
-  let agenteId: number | null = null;
-  if (nomeAgente) {
-    const [agente] = await tx
-      .select({ id: agentes.id })
-      .from(agentes)
-      .where(and(doEscopo(agentes, escopo), eq(agentes.nome, nomeAgente)));
-    if (!agente) throw new ErroValidacao(`Agente "${nomeAgente}" não está cadastrado.`);
-    agenteId = agente.id;
-  }
+  const agenteId = await resolverAgente(tx, texto(p.agenteOrigem), escopo);
+  // Conta de destino só existe em transferências.
+  const agenteDestinoId = tipo === 'transferencia' ? await resolverAgente(tx, texto(p.agenteDestino), escopo) : null;
 
   // Categoria de entrada só vale para entradas; numa saída, a categoria fica nos itens.
   const nomeCategoriaEntrada = tipo === 'entrada' ? texto(p.categoriaEntrada) : '';
@@ -737,8 +825,10 @@ async function lerCabecalho(tx: Tx, p: Objeto, escopo: Escopo, tipo: TipoTransac
     dataEmissao,
     horaEmissao: validarHora(p.horaEmissao),
     // Igual ao mês da nota = sem referência própria (null), para continuar seguindo a data.
-    mesReferencia: mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
+    // Transferência não entra nas análises por mês, então não tem mês de referência.
+    mesReferencia: tipo !== 'transferencia' && mesReferencia && mesReferencia !== dataEmissao?.substring(0, 7) ? mesReferencia : null,
     agenteId,
+    agenteDestinoId,
     categoriaEntradaId,
   };
 }

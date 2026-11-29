@@ -11,8 +11,11 @@ export interface Item {
 
 export interface Transacao {
   id: number
-  /** 'saida' = compra/gasto (com itens); 'entrada' = dinheiro recebido (sem itens). */
-  tipo: 'saida' | 'entrada'
+  /**
+   * 'saida' = compra/gasto (com itens); 'entrada' = dinheiro recebido (sem itens);
+   * 'transferencia' = dinheiro movido de `agenteOrigem` para `agenteDestino` (sem itens, fora das análises).
+   */
+  tipo: 'saida' | 'entrada' | 'transferencia'
   /** Só em entradas: nome da categoria de entrada ('' = sem categoria). */
   categoriaEntrada: string
   chaveAcesso: string
@@ -25,6 +28,8 @@ export interface Transacao {
   /** Mês a que a compra se refere ("AAAA-MM"); '' = mês da emissão. Use `mesDaTransacao()`. */
   mesReferencia: string
   agenteOrigem: string
+  /** Só em transferências: a conta que recebeu ('' se removida). */
+  agenteDestino: string
   /** Nome de quem registrou a transação ('' se ainda não atribuída). */
   usuario: string
   items: Item[]
@@ -46,4 +51,15 @@ export interface CandidatoRemapeamento {
   id: number
   descricao: string
   categoria: string
+}
+
+/** Saldo atual de uma conta (fonte pagadora), de GET /api/agentes/saldos. */
+export interface SaldoConta {
+  nome: string
+  /** Formato BR, pode ser negativo ("-120,50"). */
+  saldo: string
+  /** false = nenhum saldo informado: o valor é só a soma das movimentações registradas. */
+  saldoInformado: boolean
+  /** Dia do saldo informado ("AAAA-MM-DD"), '' se não houver. */
+  referencia: string
 }

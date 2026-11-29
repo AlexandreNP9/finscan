@@ -21,7 +21,8 @@ import Estrutura from '../components/Estrutura';
 import Aviso from '../components/Aviso';
 import { LinkBotao } from '../components/Botao';
 import { CloseIcon } from '../components/icons';
-import type { Transacao } from '../types';
+import type { SaldoConta, Transacao } from '../types';
+import { formatarSaldo } from '../components/SaldosContas';
 import EvolucaoMensal, { type PontoMes } from '../components/painel/EvolucaoMensal';
 import RankingBarras from '../components/painel/RankingBarras';
 import SeletorPeriodo from '../components/painel/SeletorPeriodo';
@@ -46,8 +47,14 @@ export default function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo | null>(null);
   const [categoriaDetalhe, setCategoriaDetalhe] = useState<string | null>(null);
   const podeRegistrar = podeRegistrarNo(useContexto());
+  const [saldos, setSaldos] = useState<SaldoConta[]>([]);
 
   useEffect(() => {
+    buscarApi('/api/agentes/saldos')
+      .then((res) => res.json())
+      .then((data) => data.sucesso && setSaldos(data.saldos))
+      .catch(() => {});
+
     buscarApi('/api/transacoes')
       .then((res) => res.json())
       .then((data) => {
@@ -72,8 +79,9 @@ export default function Dashboard() {
     return Array.from(meses).sort().reverse();
   }, [transacoes]);
 
-  // As análises de gasto olham só as saídas; as entradas entram no balanço.
-  const saidas = useMemo(() => transacoes.filter((t) => t.tipo !== 'entrada'), [transacoes]);
+  // As análises de gasto olham só as saídas; as entradas entram no balanço. Transferências entre
+  // contas próprias não entram em nenhum dos dois (só mudam os saldos das contas).
+  const saidas = useMemo(() => transacoes.filter((t) => (t.tipo ?? 'saida') === 'saida'), [transacoes]);
   const entradas = useMemo(() => transacoes.filter((t) => t.tipo === 'entrada'), [transacoes]);
 
   const pendentes = useMemo(
@@ -224,6 +232,8 @@ export default function Dashboard() {
             </div>
           )}
         </dl>
+
+        {saldos.some((s) => s.saldoInformado) && <SaldoContas saldos={saldos} />}
 
         {entradas.length > 0 ? (
           <Balanco entradas={resumoEntradas.total} saidas={totalPeriodo} />
@@ -415,6 +425,37 @@ export default function Dashboard() {
         </div>
       )}
     </Estrutura>
+  );
+}
+
+/**
+ * Saldo atual das contas (fontes pagadoras); aparece quando alguma tem saldo informado. O total
+ * soma só essas, já que as demais mostram apenas as movimentações registradas.
+ */
+function SaldoContas({ saldos }: { saldos: SaldoConta[] }) {
+  const informados = saldos.filter((s) => s.saldoInformado);
+  const total = informados.reduce((soma, s) => soma + paraNumero(s.saldo), 0);
+  return (
+    <section aria-labelledby="titulo-saldo-contas" className="mt-6 rounded-lg border border-linha bg-superficie p-4 md:max-w-3xl">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="titulo-saldo-contas" className="text-[15px] font-semibold">Saldo das contas</h2>
+        <p className={`valor text-[18px] md:text-[20px] font-semibold ${total < 0 ? 'text-erro' : ''}`}>{formatarSaldo(total)}</p>
+      </div>
+      <ul className="mt-2 grid sm:grid-cols-2 gap-x-6">
+        {informados.map((s) => (
+          <li key={s.nome} className="py-1.5 flex items-baseline justify-between gap-3 text-[14px]">
+            <span className="truncate text-texto-2">{s.nome}</span>
+            <span className={`valor ${paraNumero(s.saldo) < 0 ? 'text-erro' : ''}`}>{formatarSaldo(s.saldo)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">
+        {saldos.length >= 2 && (
+          <Link href="/nova-transferencia" className="font-medium text-acao hover:underline underline-offset-2">Transferir entre contas</Link>
+        )}
+        <Link href="/agentes" className="font-medium text-acao hover:underline underline-offset-2">Ajustar saldos</Link>
+      </p>
+    </section>
   );
 }
 

@@ -260,7 +260,7 @@ export default function Dashboard() {
       {semFonte > 0 && (
         <Aviso tipo="alerta" className={`${pendentes > 0 ? 'mt-3' : 'mt-6'} flex flex-wrap items-center justify-between gap-x-4 gap-y-1`}>
           <span>
-            {semFonte} {semFonte === 1 ? 'compra está' : 'compras estão'} sem fonte pagadora.
+            {semFonte} {semFonte === 1 ? 'compra está' : 'compras estão'} sem conta.
           </span>
           <Link href="/historico?semFonte=1" className="font-semibold underline underline-offset-2">Definir agora</Link>
         </Aviso>
@@ -301,7 +301,7 @@ export default function Dashboard() {
 
         <RankingBarras
           id="titulo-fontes"
-          titulo="Por fonte pagadora"
+          titulo="Por conta"
           total={totalPeriodo}
           vazio="Nenhuma compra neste período."
           linhas={fontes}
@@ -429,7 +429,7 @@ export default function Dashboard() {
 }
 
 /**
- * Saldo atual das contas (fontes pagadoras); aparece quando alguma tem saldo informado. O total
+ * Saldo atual das contas; aparece quando alguma tem saldo informado. O total
  * soma só essas, já que as demais mostram apenas as movimentações registradas.
  */
 function SaldoContas({ saldos }: { saldos: SaldoConta[] }) {
@@ -466,18 +466,18 @@ function Balanco({ entradas, saidas }: { entradas: number; saidas: number }) {
   return (
     <section aria-labelledby="titulo-balanco" className="mt-6 rounded-lg border border-linha bg-superficie p-4 md:max-w-3xl">
       <h2 id="titulo-balanco" className="text-[15px] font-semibold">Balanço do período</h2>
-      <dl className="mt-3 grid grid-cols-3 gap-x-6 gap-y-2">
+      <dl className="mt-3 grid grid-cols-1 min-[420px]:grid-cols-3 gap-x-6 gap-y-2">
         <div>
           <dt className="text-[13px] text-texto-3">Entradas</dt>
-          <dd className="text-[18px] md:text-[20px] font-semibold tabular-nums text-sucesso">{formatarBRL(entradas)}</dd>
+          <dd className="text-[17px] sm:text-[18px] md:text-[20px] font-semibold tabular-nums text-sucesso">{formatarBRL(entradas)}</dd>
         </div>
         <div>
           <dt className="text-[13px] text-texto-3">Saídas</dt>
-          <dd className="text-[18px] md:text-[20px] font-semibold tabular-nums">{formatarBRL(saidas)}</dd>
+          <dd className="text-[17px] sm:text-[18px] md:text-[20px] font-semibold tabular-nums">{formatarBRL(saidas)}</dd>
         </div>
         <div>
           <dt className="text-[13px] text-texto-3">Saldo</dt>
-          <dd className={`text-[18px] md:text-[20px] font-semibold tabular-nums ${saldo < 0 ? 'text-erro' : 'text-sucesso'}`}>
+          <dd className={`text-[17px] sm:text-[18px] md:text-[20px] font-semibold tabular-nums ${saldo < 0 ? 'text-erro' : 'text-sucesso'}`}>
             {saldo < 0 ? '−' : ''}{formatarBRL(Math.abs(saldo))}
           </dd>
         </div>

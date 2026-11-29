@@ -62,7 +62,7 @@ export default function Historico() {
 
 function ConteudoHistorico() {
   const router = useRouter();
-  // ?semFonte=1 (link do dashboard): mostra só as compras sem fonte pagadora.
+  // ?semFonte=1 (link do dashboard): mostra só as compras sem conta.
   const soSemFonte = useSearchParams().get('semFonte') === '1';
   const [transacoes, setTransacoes] = useState<Transacao[]>([]);
   const [usuarioAtual, setUsuarioAtual] = useState('');
@@ -113,7 +113,7 @@ function ConteudoHistorico() {
       .catch(() => {});
   }, []);
 
-  // O aviso de "sem fonte pagadora" (link do dashboard) é sobre compras.
+  // O aviso de "sem conta" (link do dashboard) é sobre compras.
   const semFonte = transacoes.filter((t) => ehSaida(t) && !t.agenteOrigem).length;
 
   const termo = normalizar(busca.trim());
@@ -178,7 +178,7 @@ function ConteudoHistorico() {
       ? ['Entrada', t.categoriaEntrada, t.agenteOrigem ? `em ${t.agenteOrigem}` : '']
       : ehTransferencia(t)
         ? ['Transferência', t.estabelecimento ? rota(t) : '']
-        : [t.agenteOrigem || 'sem fonte pagadora']
+        : [t.agenteOrigem || 'sem conta']
     )
       .concat(t.usuario && t.usuario !== usuarioAtual ? `por ${t.usuario}` : '')
       .filter(Boolean)
@@ -251,8 +251,8 @@ function ConteudoHistorico() {
           <Aviso tipo={semFonte > 0 ? 'alerta' : 'sucesso'} className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <span>
               {semFonte > 0
-                ? `${semFonte} ${semFonte === 1 ? 'compra' : 'compras'} sem fonte pagadora. Abra cada uma para definir.`
-                : 'Todas as compras têm fonte pagadora.'}
+                ? `${semFonte} ${semFonte === 1 ? 'compra' : 'compras'} sem conta. Abra cada uma para definir.`
+                : 'Todas as compras têm conta.'}
             </span>
             <button type="button" onClick={mostrarTodas} className="font-semibold underline underline-offset-2">
               Mostrar todas
@@ -348,7 +348,7 @@ function ConteudoHistorico() {
 const campoBase = 'rounded-lg border border-linha-forte bg-superficie pl-3 pr-9 outline-none focus:border-acao appearance-none';
 const campo = `min-h-11 text-[15px] ${campoBase}`;
 
-/** Data, horário, fonte pagadora (na entrada, conta e categoria; na transferência, origem e destino) e mês de referência de um registro, salvos juntos. */
+/** Data, horário, conta (na entrada, conta e categoria; na transferência, origem e destino) e mês de referência de um registro, salvos juntos. */
 function EditarCabecalho({
   transacao,
   agentes,
@@ -472,7 +472,7 @@ function EditarCabecalho({
           <label htmlFor={idFonte} className="block text-[13px] text-texto-3">{entrada ? 'Recebido em' : transferencia ? 'De' : 'Pago com'}</label>
           <div className="relative mt-1">
             <select id={idFonte} value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className={campo}>
-              <option value="">{entrada || transferencia ? 'Sem conta' : 'Sem fonte pagadora'}</option>
+              <option value="">Sem conta</option>
               {opcoes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
             </select>
             <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
@@ -508,7 +508,7 @@ function EditarCabecalho({
       </div>
       {agentes.length === 0 && (
         <p className="mt-1 text-[13px] text-texto-3">
-          Nenhuma fonte pagadora cadastrada. <a href="/agentes" className="text-acao underline underline-offset-2">Cadastrar</a>
+          Nenhuma conta cadastrada. <a href="/agentes" className="text-acao underline underline-offset-2">Cadastrar</a>
         </p>
       )}
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}

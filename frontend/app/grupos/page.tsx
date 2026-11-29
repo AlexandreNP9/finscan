@@ -58,7 +58,7 @@ export default function Grupos() {
         <h1 className="text-[24px] font-semibold tracking-tight">Grupos</h1>
         <p className="mt-1 text-texto-2">
           Divida as finanças com a família ou com quem mora com você. Cada grupo tem suas próprias compras,
-          categorias e fontes pagadoras, e sua conta pessoal continua separada.
+          categorias e contas, e sua conta pessoal continua separada.
         </p>
 
         {mensagem && <Aviso tipo={mensagem.tipo} className="mt-6">{mensagem.texto}</Aviso>}
@@ -117,7 +117,7 @@ function Etiqueta({ children }: { children: React.ReactNode }) {
 const ROTULOS_PRIVILEGIOS: { chave: keyof Privilegios; rotulo: string }[] = [
   { chave: 'podeRegistrar', rotulo: 'Registrar compras' },
   { chave: 'podeEditarTodas', rotulo: 'Editar e categorizar compras de todos' },
-  { chave: 'podeGerenciarListas', rotulo: 'Gerenciar categorias, fontes pagadoras e objetivo' },
+  { chave: 'podeGerenciarListas', rotulo: 'Gerenciar categorias, contas e objetivo' },
   { chave: 'podeConvidar', rotulo: 'Ver e compartilhar o código de convite' },
 ];
 

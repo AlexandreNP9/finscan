@@ -1,0 +1,64 @@
+"use client";
+
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Estrutura from '../../components/Estrutura';
+import Aviso from '../../components/Aviso';
+import FormularioManual from '../nova-transacao/FormularioManual';
+import { buscarApi } from '../../lib/cliente';
+import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+
+/** Gasto sem nota fiscal, direto do menu "Registrar" (o mesmo formulário de /nova-transacao). */
+export default function NovoGasto() {
+  const router = useRouter();
+  const dadosContexto = useContexto();
+  const [listaAgentes, setListaAgentes] = useState<string[]>([]);
+  const [agentesCarregados, setAgentesCarregados] = useState(false);
+  // Com cacheComponents, a rota visitada fica oculta (<Activity>) em vez de desmontar: trocar a
+  // chave depois de salvar recria o formulário vazio para a próxima visita.
+  const [versao, setVersao] = useState(0);
+
+  useEffect(() => {
+    const carregarAgentes = () => {
+      buscarApi('/api/agentes')
+        .then((res) => res.json())
+        .then((d) => d.sucesso && setListaAgentes(d.agentes))
+        .catch(() => {})
+        .finally(() => setAgentesCarregados(true));
+    };
+    carregarAgentes();
+    // "Cadastrar" abre /agentes em outra aba; ao voltar, a lista é recarregada sem perder o formulário.
+    window.addEventListener('focus', carregarAgentes);
+    return () => window.removeEventListener('focus', carregarAgentes);
+  }, []);
+
+  if (!podeRegistrarNo(dadosContexto)) {
+    return (
+      <Estrutura>
+        <div className="max-w-md">
+          <h1 className="text-[24px] font-semibold tracking-tight">Registrar gasto</h1>
+          <Aviso tipo="info" className="mt-4">
+            {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura
+              ? 'Este grupo está disponível só para consulta.'
+              : 'Você não tem permissão para registrar compras neste grupo. Peça ao host.'}
+          </Aviso>
+        </div>
+      </Estrutura>
+    );
+  }
+
+  return (
+    <Estrutura semNavInferior>
+      <FormularioManual
+        key={versao}
+        listaAgentes={listaAgentes}
+        agentesCarregados={agentesCarregados}
+        aoVoltar={() => router.back()}
+        aoSalvar={() => {
+          setVersao((v) => v + 1);
+          router.push('/');
+        }}
+      />
+    </Estrutura>
+  );
+}

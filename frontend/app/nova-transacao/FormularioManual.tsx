@@ -7,7 +7,7 @@ import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, formatarBRL, paraCentavos } from '../../lib/moeda';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
-import { hojeLocal, horaLocal } from '../../lib/relogio';
+import { useAgora, useHoje } from '../../lib/relogio';
 
 type Linha = { chave: number; descricao: string; valor: string; categoria: string };
 type ErrosLinha = { descricao?: string; valor?: string };
@@ -32,10 +32,14 @@ type Props = {
  */
 export default function FormularioManual({ listaAgentes, agentesCarregados, aoVoltar, aoSalvar }: Props) {
   const [favorecido, setFavorecido] = useState('');
-  // Este formulário só monta depois de um clique (nunca no pré-render), então pode ler o relógio direto.
-  const [data, setData] = useState(hojeLocal);
-  // Começa com a hora atual; '' = sem horário.
-  const [hora, setHora] = useState(horaLocal);
+  // Hoje e agora lidos só no navegador (a página /novo-gasto é pré-renderizada). null = acompanha.
+  const dataDeHoje = useHoje();
+  const agora = useAgora();
+  const [dataEscolhida, setData] = useState<string | null>(null);
+  const [horaEscolhida, setHora] = useState<string | null>(null);
+  const data = dataEscolhida ?? dataDeHoje;
+  // '' = sem horário.
+  const hora = horaEscolhida ?? agora;
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
   // null = acompanha o mês da data, até o usuário escolher outro.
   const [mesReferencia, setMesReferencia] = useState<string | null>(null);
@@ -54,7 +58,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       .catch(() => {});
   }, []);
 
-  // Mesma regra da nota escaneada: com uma única fonte pagadora, ela já vem selecionada.
+  // Mesma regra da nota escaneada: com uma única conta, ela já vem selecionada.
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
   const mesEscolhido = mesReferencia || data.substring(0, 7);
 
@@ -198,7 +202,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
           </div>
           {agentesCarregados && listaAgentes.length === 0 && (
             <p className="mt-1.5 text-[13px] text-texto-3">
-              Nenhuma fonte pagadora cadastrada.{' '}
+              Nenhuma conta cadastrada.{' '}
               <a href="/agentes" target="_blank" rel="noopener" className="text-acao underline underline-offset-2">Cadastrar</a>
             </p>
           )}

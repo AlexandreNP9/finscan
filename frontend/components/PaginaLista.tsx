@@ -23,7 +23,7 @@ type Props = {
   topo?: ReactNode;
 };
 
-/** Página de edição de uma lista do usuário (categorias ou fontes pagadoras). */
+/** Página de edição de uma lista do usuário (categorias ou contas). */
 export default function PaginaLista({ chave, titulo, descricao, rotulo, placeholder, sugestoes, vazio, children, topo }: Props) {
   const lista = useListaServidor(chave);
   const [salvando, setSalvando] = useState(false);

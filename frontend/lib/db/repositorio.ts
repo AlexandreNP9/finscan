@@ -53,7 +53,7 @@ type Acao = 'registrar' | 'editarTodas' | 'gerenciarListas';
 const SEM_PERMISSAO: Record<Acao, string> = {
   registrar: 'Você não tem permissão para registrar compras ou entradas neste grupo. Peça ao host.',
   editarTodas: 'Você só pode editar as compras que você registrou neste grupo. Peça ao host para liberar.',
-  gerenciarListas: 'Você não tem permissão para alterar categorias, fontes pagadoras ou o objetivo deste grupo. Peça ao host.',
+  gerenciarListas: 'Você não tem permissão para alterar categorias, contas ou o objetivo deste grupo. Peça ao host.',
 };
 
 /** Na conta pessoal tudo é permitido; no grupo, depende do privilégio e de o grupo não estar somente leitura. */

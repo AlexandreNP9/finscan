@@ -3,7 +3,7 @@ import { listarSaldos } from '../../../../lib/db/repositorio';
 import { respostaDeErro } from '../../../../lib/api';
 import { exigirEscopo } from '../../../../lib/auth';
 
-/** Saldo atual de cada conta (fonte pagadora) do escopo. */
+/** Saldo atual de cada conta (agente) do escopo. */
 export async function GET() {
   // Evita que o GET seja pré-renderizado no build (cacheComponents) e tente acessar o banco.
   await connection();

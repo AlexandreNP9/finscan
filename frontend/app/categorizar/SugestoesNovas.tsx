@@ -9,29 +9,24 @@ import type { CandidatoRemapeamento } from '../../types';
 
 export type SugestaoNova = { nome: string; motivo: string; itens: { id: number; descricao: string }[] };
 
-type Props = {
-  sugestoes: SugestaoNova[];
-  /** A categoria foi criada: a página passa a usá-la nos itens da sugestão. */
-  aoCriar: (nome: string) => void;
-  aoIgnorar: (nome: string) => void;
-};
-
 type Revisao = { categoria: string; candidatos: CandidatoRemapeamento[]; selecionados: Set<number> };
 
+export type CriadorCategoria = ReturnType<typeof useCriarCategoria>;
+
 /**
- * Categorias novas propostas pela IA para a nota aberta. Ao aceitar uma, ela é criada e a IA
- * aponta itens já categorizados que se encaixariam melhor nela; o usuário revisa antes de mover.
+ * Cria uma categoria pelo /categorizar (sugerida pela IA ou digitada na linha de um item). Depois de
+ * criada, a IA aponta itens já categorizados que se encaixariam melhor nela; o usuário revisa no
+ * diálogo de `painel` antes de mover. Um só criador por página, para haver um só diálogo/aviso.
  */
-export default function SugestoesNovas({ sugestoes, aoCriar, aoIgnorar }: Props) {
+export function useCriarCategoria() {
   const [criando, setCriando] = useState<string | null>(null);
-  const [erro, setErro] = useState('');
   const [revisao, setRevisao] = useState<Revisao | null>(null);
   const [movendo, setMovendo] = useState(false);
   const [mensagem, setMensagem] = useState<{ tipo: 'sucesso' | 'alerta' | 'erro'; texto: string } | null>(null);
 
-  const criar = async (nome: string) => {
+  /** Devolve '' se criou (e chamou `aoCriar`) ou a mensagem de erro. */
+  const criar = async (nome: string, aoCriar: (nome: string) => void): Promise<string> => {
     setCriando(nome);
-    setErro('');
     setMensagem(null);
     try {
       const res = await buscarApi('/api/categorias/nova', {
@@ -40,10 +35,7 @@ export default function SugestoesNovas({ sugestoes, aoCriar, aoIgnorar }: Props)
         body: JSON.stringify({ nome }),
       });
       const d = await res.json().catch(() => null);
-      if (!res.ok || !d?.sucesso) {
-        setErro(d?.erro || 'Não foi possível criar a categoria.');
-        return;
-      }
+      if (!res.ok || !d?.sucesso) return d?.erro || 'Não foi possível criar a categoria.';
       aoCriar(nome);
       const candidatos: CandidatoRemapeamento[] = d.candidatos ?? [];
       if (candidatos.length > 0) {
@@ -51,8 +43,9 @@ export default function SugestoesNovas({ sugestoes, aoCriar, aoIgnorar }: Props)
       } else {
         setMensagem(d.aviso ? { tipo: 'alerta', texto: d.aviso } : { tipo: 'sucesso', texto: `Categoria "${nome}" criada.` });
       }
+      return '';
     } catch {
-      setErro('Erro de conexão.');
+      return 'Erro de conexão.';
     } finally {
       setCriando(null);
     }
@@ -101,38 +94,8 @@ export default function SugestoesNovas({ sugestoes, aoCriar, aoIgnorar }: Props)
     return () => document.removeEventListener('keydown', fechar);
   });
 
-  if (sugestoes.length === 0 && !mensagem && !revisao) return null;
-
-  return (
+  const painel = (
     <>
-      {sugestoes.length > 0 && (
-        <section aria-labelledby="titulo-sugestoes" className="mt-6 rounded-lg border border-acao/30 bg-acao/5 p-4">
-          <h2 id="titulo-sugestoes" className="flex items-center gap-2 text-[15px] font-semibold">
-            <SparkleIcon /> {sugestoes.length === 1 ? 'A IA sugere uma categoria nova' : 'A IA sugere categorias novas'}
-          </h2>
-          <ul className="mt-3 space-y-4">
-            {sugestoes.map((s) => (
-              <li key={s.nome}>
-                <p className="text-[15px] font-medium">{s.nome}</p>
-                {s.motivo && <p className="text-[14px] text-texto-2">{s.motivo}</p>}
-                <p className="mt-0.5 text-[13px] text-texto-3">
-                  Para {s.itens.length === 1 ? 'o item' : `${s.itens.length} itens`}: {s.itens.map((i) => i.descricao).join(', ')}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Botao onClick={() => criar(s.nome)} disabled={criando !== null}>
-                    {criando === s.nome ? <><Spinner /> Criando…</> : 'Criar e usar'}
-                  </Botao>
-                  <Botao variante="discreto" onClick={() => aoIgnorar(s.nome)} disabled={criando !== null}>
-                    Ignorar
-                  </Botao>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {erro && <p role="alert" className="mt-3 text-[13px] text-erro">{erro}</p>}
-        </section>
-      )}
-
       {mensagem && <Aviso tipo={mensagem.tipo} className="mt-4">{mensagem.texto}</Aviso>}
 
       {revisao && (
@@ -191,5 +154,56 @@ export default function SugestoesNovas({ sugestoes, aoCriar, aoIgnorar }: Props)
         </div>
       )}
     </>
+  );
+
+  return { criar, criando, painel };
+}
+
+type Props = {
+  sugestoes: SugestaoNova[];
+  criador: CriadorCategoria;
+  /** A categoria foi criada: a página passa a usá-la nos itens da sugestão. */
+  aoCriar: (nome: string) => void;
+  aoIgnorar: (nome: string) => void;
+};
+
+/** Categorias novas propostas pela IA para a nota aberta (criadas pelo `criador` da página). */
+export default function SugestoesNovas({ sugestoes, criador, aoCriar, aoIgnorar }: Props) {
+  const [erro, setErro] = useState('');
+  const { criando } = criador;
+
+  const criar = async (nome: string) => {
+    setErro('');
+    setErro(await criador.criar(nome, aoCriar));
+  };
+
+  if (sugestoes.length === 0) return null;
+
+  return (
+    <section aria-labelledby="titulo-sugestoes" className="mt-6 rounded-lg border border-acao/30 bg-acao/5 p-4">
+      <h2 id="titulo-sugestoes" className="flex items-center gap-2 text-[15px] font-semibold">
+        <SparkleIcon /> {sugestoes.length === 1 ? 'A IA sugere uma categoria nova' : 'A IA sugere categorias novas'}
+      </h2>
+      <ul className="mt-3 space-y-4">
+        {sugestoes.map((s) => (
+          <li key={s.nome}>
+            <p className="text-[15px] font-medium">{s.nome}</p>
+            {s.motivo && <p className="text-[14px] text-texto-2">{s.motivo}</p>}
+            <p className="mt-0.5 text-[13px] text-texto-3">
+              Para {s.itens.length === 1 ? 'o item' : `${s.itens.length} itens`}: {s.itens.map((i) => i.descricao).join(', ')}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Botao onClick={() => criar(s.nome)} disabled={criando !== null}>
+                {criando === s.nome ? <><Spinner /> Criando…</> : 'Criar e usar'}
+              </Botao>
+              <Botao variante="discreto" onClick={() => aoIgnorar(s.nome)} disabled={criando !== null}>
+                Ignorar
+              </Botao>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {erro && <p role="alert" className="mt-3 text-[13px] text-erro">{erro}</p>}
+    </section>
   );
 }

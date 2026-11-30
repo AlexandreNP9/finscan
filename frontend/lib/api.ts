@@ -3,7 +3,7 @@ import { ErroSemPermissao, ErroValidacao } from './db/formato';
 import { ErroMuitasTentativas, ErroNaoAutenticado, exigirUsuario } from './auth';
 
 /**
- * Não autenticado → 401; sem permissão → 403; validação → 400 (com a mensagem); muitas tentativas →
+ * Não autenticado → 401; sem permissão → 403 (com `permissao` quando dá para pedi-la); validação → 400 (com a mensagem); muitas tentativas →
  * 429 (com Retry-After); qualquer outro → 500 genérico.
  */
 export function respostaDeErro(error: unknown, mensagemPadrao: string) {
@@ -11,7 +11,8 @@ export function respostaDeErro(error: unknown, mensagemPadrao: string) {
     return NextResponse.json({ sucesso: false, erro: error.message }, { status: 401 });
   }
   if (error instanceof ErroSemPermissao) {
-    return NextResponse.json({ sucesso: false, erro: error.message }, { status: 403 });
+    // Com `permissao`, o cliente mostra "Pedir permissão" junto da mensagem.
+    return NextResponse.json({ sucesso: false, erro: error.message, ...(error.permissao && { permissao: error.permissao }) }, { status: 403 });
   }
   if (error instanceof ErroMuitasTentativas) {
     return NextResponse.json(

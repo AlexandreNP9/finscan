@@ -1,4 +1,5 @@
-import { type AnyPgColumn, bigint, boolean, char, date, index, integer, numeric, pgTable, serial, text, time, timestamp, unique } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, bigint, boolean, char, date, index, integer, numeric, pgTable, serial, text, time, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 
 // Listas editáveis pela UI (/categorias e /agentes), uma por dono. O dono é um usuário
 // (lista pessoal: `usuario_id` preenchido, `grupo_id` null) ou um grupo (`grupo_id` preenchido,
@@ -205,4 +206,32 @@ export const membrosGrupo = pgTable(
     saiuEm: timestamp('saiu_em', { withTimezone: true }),
   },
   (t) => [unique('membros_grupo_grupo_usuario_unique').on(t.grupoId, t.usuarioId), index('membros_grupo_usuario_id_idx').on(t.usuarioId)],
+);
+
+// Pedido de um membro ao(à) dono(a) por um privilégio que faltou (#134). `permissao` é uma das
+// chaves de `PERMISSOES` (lib/permissoes.ts). Só pode haver um pedido pendente por membro e
+// permissão (índice único parcial); respondido (concedido/recusado), o membro pode pedir de novo.
+// Ao sair ou ser removido, os pedidos pendentes do membro são apagados.
+export const pedidosPermissao = pgTable(
+  'pedidos_permissao',
+  {
+    id: serial('id').primaryKey(),
+    grupoId: integer('grupo_id')
+      .notNull()
+      .references(() => grupos.id, { onDelete: 'cascade' }),
+    usuarioId: integer('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    permissao: text('permissao').notNull(),
+    // 'pendente' | 'concedido' | 'recusado'
+    status: text('status').notNull().default('pendente'),
+    criadoEm: timestamp('criado_em', { withTimezone: true }).notNull().defaultNow(),
+    respondidoEm: timestamp('respondido_em', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('pedidos_permissao_pendente_unique')
+      .on(t.grupoId, t.usuarioId, t.permissao)
+      .where(sql`${t.status} = 'pendente'`),
+    index('pedidos_permissao_grupo_status_idx').on(t.grupoId, t.status),
+  ],
 );

@@ -8,6 +8,7 @@ import { EVENTO_LISTA_SALVA } from './PaginaLista';
 import Botao, { Spinner } from './Botao';
 import type { SaldoConta } from '../types';
 import { useHoje } from '../lib/relogio';
+import { PedirSeFaltouPermissao } from './PedirPermissao';
 
 const campo = 'min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 
@@ -151,6 +152,7 @@ function AjustarSaldo({ conta, aoCancelar, aoSalvar }: { conta: SaldoConta; aoCa
       </div>
       <p className="mt-2 text-[13px] text-texto-3">Copie do extrato. As movimentações registradas depois desse dia passam a alterar o saldo.</p>
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}
+      <PedirSeFaltouPermissao mensagem={erro} />
     </div>
   );
 }

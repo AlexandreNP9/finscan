@@ -6,6 +6,7 @@ import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { CloseIcon, SparkleIcon } from '../../components/icons';
 import type { CandidatoRemapeamento } from '../../types';
+import { PedirSeFaltouPermissao } from '../../components/PedirPermissao';
 
 export type SugestaoNova = { nome: string; motivo: string; itens: { id: number; descricao: string }[] };
 
@@ -204,6 +205,7 @@ export default function SugestoesNovas({ sugestoes, criador, aoCriar, aoIgnorar 
         ))}
       </ul>
       {erro && <p role="alert" className="mt-3 text-[13px] text-erro">{erro}</p>}
+      <PedirSeFaltouPermissao mensagem={erro} />
     </section>
   );
 }

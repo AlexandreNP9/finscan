@@ -71,6 +71,13 @@
       "when": 1795979115281,
       "tag": "0009_transferencias_saldos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796001513471,
+      "tag": "0010_pedidos_permissao",
+      "breakpoints": true
     }
   ]
 }

@@ -6,8 +6,10 @@ import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { ChevronIcon } from '../../components/icons';
-import type { DetalheGrupo, MembroGrupo, Privilegios, ResumoGrupo } from '../../lib/db/grupos';
+import type { DetalheGrupo, MembroGrupo, PedidoPendente, Privilegios, ResumoGrupo } from '../../lib/db/grupos';
+import { ROTULO_PERMISSAO } from '../../lib/permissoes';
 import { alternarContexto } from '../../components/SeletorContexto';
+import { EVENTO_PEDIDOS_ALTERADOS } from '../../components/MenuUsuario';
 
 const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 
@@ -29,6 +31,7 @@ export default function Grupos() {
       const d = await res.json();
       if (d.sucesso) {
         setGrupos(d.grupos);
+        avisarTotalDePedidos(d.grupos);
         if (abrir !== undefined) setAbertoId(abrir);
       } else {
         setErroCarregar(d.erro || 'Não foi possível carregar seus grupos.');
@@ -42,7 +45,11 @@ export default function Grupos() {
   useEffect(() => {
     buscarApi('/api/grupos')
       .then((res) => res.json())
-      .then((d) => (d.sucesso ? setGrupos(d.grupos) : setErroCarregar(d.erro || 'Não foi possível carregar seus grupos.')))
+      .then((d) => {
+        if (!d.sucesso) return setErroCarregar(d.erro || 'Não foi possível carregar seus grupos.');
+        setGrupos(d.grupos);
+        avisarTotalDePedidos(d.grupos);
+      })
       .catch(() => setErroCarregar('Erro de conexão.'))
       .finally(() => setCarregando(false));
   }, []);
@@ -84,12 +91,15 @@ export default function Grupos() {
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="text-[15px] font-medium group-hover:underline underline-offset-2">{g.nome}</span>
-                        {g.souHost && <Etiqueta>Host</Etiqueta>}
+                        {g.souHost && <Etiqueta>Dono(a)</Etiqueta>}
+                        {g.pedidosPendentes > 0 && (
+                          <Etiqueta destaque>{g.pedidosPendentes} {g.pedidosPendentes === 1 ? 'pedido' : 'pedidos'}</Etiqueta>
+                        )}
                         {g.finalizado && <Etiqueta>Finalizado</Etiqueta>}
                         {g.saiu && !g.finalizado && <Etiqueta>Você saiu</Etiqueta>}
                       </span>
                       <span className="block text-[13px] text-texto-3">
-                        {g.membros} {g.membros === 1 ? 'membro' : 'membros'}{!g.souHost && g.host && ` · host: ${g.host}`}
+                        {g.membros} {g.membros === 1 ? 'membro' : 'membros'}{!g.souHost && g.host && ` · dono(a): ${g.host}`}
                       </span>
                     </span>
                     <ChevronIcon className={`shrink-0 text-texto-3 transition-transform ${abertoId === g.id ? 'rotate-180' : ''}`} />
@@ -110,14 +120,21 @@ export default function Grupos() {
   );
 }
 
-function Etiqueta({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-black/5 px-2 py-0.5 text-[12px] font-medium text-texto-2">{children}</span>;
+/** Atualiza o contador de pedidos do menu da conta (que vem do contexto, carregado uma vez por página). */
+function avisarTotalDePedidos(grupos: ResumoGrupo[]) {
+  const total = grupos.reduce((soma, g) => soma + g.pedidosPendentes, 0);
+  window.dispatchEvent(new CustomEvent(EVENTO_PEDIDOS_ALTERADOS, { detail: total }));
+}
+
+function Etiqueta({ children, destaque = false }: { children: React.ReactNode; destaque?: boolean }) {
+  const cor = destaque ? 'bg-acao text-white' : 'bg-black/5 text-texto-2';
+  return <span className={`rounded-full px-2 py-0.5 text-[12px] font-medium ${cor}`}>{children}</span>;
 }
 
 const ROTULOS_PRIVILEGIOS: { chave: keyof Privilegios; rotulo: string }[] = [
-  { chave: 'podeRegistrar', rotulo: 'Registrar compras' },
-  { chave: 'podeEditarTodas', rotulo: 'Editar e categorizar compras de todos' },
-  { chave: 'podeGerenciarListas', rotulo: 'Gerenciar categorias, contas e objetivo' },
+  { chave: 'podeRegistrar', rotulo: ROTULO_PERMISSAO.registrar },
+  { chave: 'podeEditarTodas', rotulo: ROTULO_PERMISSAO.editarTodas },
+  { chave: 'podeGerenciarListas', rotulo: ROTULO_PERMISSAO.gerenciarListas },
   { chave: 'podeConvidar', rotulo: 'Ver e compartilhar o código de convite' },
 ];
 
@@ -143,6 +160,8 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
   const [copiado, setCopiado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [confirmarSaida, setConfirmarSaida] = useState(false);
+  // Muda a cada ação bem-sucedida: remonta a lista de pedidos (salvar privilégios também atende pedidos).
+  const [versao, setVersao] = useState(0);
 
   const recarregar = () =>
     buscarApi(`/api/grupos/${id}`)
@@ -166,6 +185,7 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
     if (falha) setErro(falha);
     else {
       setAviso(sucesso);
+      setVersao((v) => v + 1);
       await recarregar();
       aoMudar();
     }
@@ -227,6 +247,8 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
       {aviso && <Aviso tipo="sucesso">{aviso}</Aviso>}
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
 
+      {gerenciar && <PedidosPermissao key={versao} grupoId={id} ocupado={ocupado} agir={agir} />}
+
       {grupo.codigoConvite && (
         <div className="rounded-lg bg-black/[0.03] p-4">
           <p className="text-[13px] text-texto-3">Código de convite</p>
@@ -253,7 +275,10 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-[13px] text-texto-3">Quem define isso é o host{grupo.host ? ` (${grupo.host})` : ''}.</p>
+          <p className="mt-1 text-[13px] text-texto-3">
+            Quem define isso é {grupo.host ? `${grupo.host}, dono(a) do grupo` : 'o(a) dono(a) do grupo'}. Quando faltar uma permissão,
+            use &quot;Pedir permissão&quot; na mensagem de erro.
+          </p>
         </div>
       )}
 
@@ -264,15 +289,18 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
             <li key={m.usuarioId} className="py-2">
               <div className="flex flex-wrap items-center gap-2 text-[15px]">
                 <span className={m.saiu ? 'text-texto-3' : ''}>{m.nome}</span>
-                {m.host && <Etiqueta>Host</Etiqueta>}
+                {m.host && <Etiqueta>Dono(a)</Etiqueta>}
                 {m.saiu && <span className="text-[13px] text-texto-3">saiu</span>}
               </div>
               {gerenciar && !m.host && !m.saiu && (
                 <EditorMembro
+                  // Remonta quando os privilégios mudam no servidor (ex.: pedido concedido), senão o
+                  // estado local ficaria com os antigos e "Salvar" desfaria a mudança.
+                  key={JSON.stringify(m.privilegios)}
                   membro={m}
                   ocupado={ocupado}
                   aoSalvar={(privilegios) => agir(() => enviar(`/api/grupos/${id}/membros/${m.usuarioId}`, 'PUT', { privilegios }), `Privilégios de ${m.nome} atualizados.`)}
-                  aoTornarHost={() => agir(() => enviar(`/api/grupos/${id}/transferir`, 'POST', { usuarioId: m.usuarioId }), `${m.nome} agora é o host do grupo.`)}
+                  aoTornarHost={() => agir(() => enviar(`/api/grupos/${id}/transferir`, 'POST', { usuarioId: m.usuarioId }), `${m.nome} agora é dono(a) do grupo.`)}
                   aoRemover={() => agir(() => enviar(`/api/grupos/${id}/membros/${m.usuarioId}`, 'DELETE'), `${m.nome} foi removido do grupo.`)}
                 />
               )}
@@ -292,7 +320,7 @@ function DetalhesGrupo({ id, aoMudar }: { id: number; aoMudar: () => void }) {
               </p>
               <p className="mt-1 text-texto-2">
                 {grupo.souHost
-                  ? 'Você é o host. Se sair sem passar o papel para outra pessoa, o grupo será finalizado para todos e ficará só para consulta. Para manter o grupo, use "Tornar host" em um membro antes.'
+                  ? 'Você é dono(a) do grupo. Se sair sem passar o papel para outra pessoa, o grupo será finalizado para todos e ficará só para consulta. Para manter o grupo, use "Tornar dono(a)" em um membro antes.'
                   : 'Você deixa de registrar e editar no grupo. Continuará vendo, só para consulta, o que foi registrado até hoje.'}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -321,7 +349,7 @@ type PropsEditor = {
   aoRemover: () => void;
 };
 
-/** Controles do host para um membro: privilégios, passar o papel de host e remover (com confirmação). */
+/** Controles do(a) dono(a) para um membro: privilégios, passar o papel de dono(a) e remover (com confirmação). */
 function EditorMembro({ membro, ocupado, aoSalvar, aoTornarHost, aoRemover }: PropsEditor) {
   const [privilegios, setPrivilegios] = useState<Privilegios>(membro.privilegios);
   const [confirmar, setConfirmar] = useState<'host' | 'remover' | null>(null);
@@ -350,12 +378,12 @@ function EditorMembro({ membro, ocupado, aoSalvar, aoTornarHost, aoRemover }: Pr
         <div className="rounded-lg bg-black/[0.03] p-3 text-[14px]">
           <p className="text-texto-2">
             {confirmar === 'host'
-              ? `${membro.nome} passa a ser o host, com todos os privilégios. Você continua no grupo e poderá sair sem finalizá-lo.`
+              ? `${membro.nome} passa a ser dono(a) do grupo, com todos os privilégios. Você continua no grupo e poderá sair sem finalizá-lo.`
               : `${membro.nome} sai do grupo e passa a ver só o que foi registrado até agora, para consulta.`}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Botao onClick={() => { setConfirmar(null); if (confirmar === 'host') aoTornarHost(); else aoRemover(); }} disabled={ocupado}>
-              {confirmar === 'host' ? `Tornar ${membro.nome} host` : `Remover ${membro.nome}`}
+              {confirmar === 'host' ? `Tornar ${membro.nome} dono(a)` : `Remover ${membro.nome}`}
             </Botao>
             <Botao variante="discreto" onClick={() => setConfirmar(null)}>Cancelar</Botao>
           </div>
@@ -363,11 +391,58 @@ function EditorMembro({ membro, ocupado, aoSalvar, aoTornarHost, aoRemover }: Pr
       ) : (
         <div className="flex flex-wrap gap-2">
           {mudou && <Botao variante="secundario" onClick={() => aoSalvar(privilegios)} disabled={ocupado}>Salvar privilégios</Botao>}
-          <Botao variante="discreto" onClick={() => setConfirmar('host')} disabled={ocupado}>Tornar host</Botao>
+          <Botao variante="discreto" onClick={() => setConfirmar('host')} disabled={ocupado}>Tornar dono(a)</Botao>
           <Botao variante="perigoDiscreto" onClick={() => setConfirmar('remover')} disabled={ocupado}>Remover</Botao>
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Pedidos de permissão pendentes (#134), para o(a) dono(a): conceder liga só o privilégio pedido.
+ * É remontado (`key`) depois de cada ação de gestão, e assim recarrega a lista.
+ */
+function PedidosPermissao({ grupoId, ocupado, agir }: { grupoId: number; ocupado: boolean; agir: (acao: () => Promise<string | null>, sucesso: string) => Promise<void> }) {
+  const [pedidos, setPedidos] = useState<PedidoPendente[]>([]);
+
+  useEffect(() => {
+    buscarApi(`/api/grupos/${grupoId}/pedidos`)
+      .then((res) => res.json())
+      .then((d) => d.sucesso && setPedidos(d.pedidos))
+      .catch(() => {});
+  }, [grupoId]);
+
+  if (pedidos.length === 0) return null;
+
+  const responder = (p: PedidoPendente, acao: 'conceder' | 'recusar') =>
+    agir(
+      () => enviar(`/api/grupos/${grupoId}/pedidos/${p.id}`, 'POST', { acao }),
+      acao === 'conceder'
+        ? `${p.nome} agora pode: ${ROTULO_PERMISSAO[p.permissao].toLowerCase()}.`
+        : `Pedido de ${p.nome} recusado.`,
+    );
+
+  return (
+    <section aria-labelledby={`titulo-pedidos-${grupoId}`} className="rounded-lg border border-acao/30 bg-acao/5 p-4">
+      <h3 id={`titulo-pedidos-${grupoId}`} className="text-[14px] font-semibold">
+        {pedidos.length === 1 ? 'Pedido de permissão' : `Pedidos de permissão (${pedidos.length})`}
+      </h3>
+      <ul className="mt-2 divide-y divide-acao/15">
+        {pedidos.map((p) => (
+          <li key={p.id} className="py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="min-w-0 text-[14px]">
+              <span className="font-medium">{p.nome}</span> pediu: {ROTULO_PERMISSAO[p.permissao].toLowerCase()}
+              <span className="block text-[13px] text-texto-3">em {new Date(p.criadoEm).toLocaleDateString('pt-BR')}</span>
+            </span>
+            <span className="flex gap-2">
+              <Botao onClick={() => responder(p, 'conceder')} disabled={ocupado}>Conceder</Botao>
+              <Botao variante="discreto" onClick={() => responder(p, 'recusar')} disabled={ocupado}>Recusar</Botao>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -398,7 +473,7 @@ function CriarGrupo({ aoCriar }: { aoCriar: (id: number, nome: string) => void }
   return (
     <form onSubmit={criar} aria-labelledby="titulo-criar">
       <h2 id="titulo-criar" className="text-[15px] font-semibold">Criar grupo</h2>
-      <p className="mt-1 text-[14px] text-texto-3">Você será o host e decide o que cada pessoa pode fazer.</p>
+      <p className="mt-1 text-[14px] text-texto-3">Você será dono(a) do grupo e decide o que cada pessoa pode fazer.</p>
       <label htmlFor="nome-grupo" className="sr-only">Nome do grupo</label>
       <input
         id="nome-grupo"
@@ -443,7 +518,7 @@ function EntrarComCodigo({ aoEntrar }: { aoEntrar: (id: number, nome: string) =>
   return (
     <form onSubmit={entrar} aria-labelledby="titulo-entrar">
       <h2 id="titulo-entrar" className="text-[15px] font-semibold">Entrar com código</h2>
-      <p className="mt-1 text-[14px] text-texto-3">Peça o código para o host ou para quem pode convidar.</p>
+      <p className="mt-1 text-[14px] text-texto-3">Peça o código para o(a) dono(a) do grupo ou para quem pode convidar.</p>
       <label htmlFor="codigo-grupo" className="sr-only">Código de convite</label>
       <input
         id="codigo-grupo"

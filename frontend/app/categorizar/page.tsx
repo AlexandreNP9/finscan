@@ -10,6 +10,7 @@ import { BackIcon, ChevronIcon, CloseIcon, SparkleIcon } from '../../components/
 import { mesmoNome, ordenarCategorias } from '../../lib/categorias';
 import type { Item, SugestaoItem, Transacao } from '../../types';
 import SugestoesNovas, { useCriarCategoria, type SugestaoNova } from './SugestoesNovas';
+import { PedirSeFaltouPermissao } from '../../components/PedirPermissao';
 
 const semCategoria = (t: Transacao) => t.items.filter((i) => i.categoria === '').length;
 
@@ -316,6 +317,7 @@ export default function CategorizarProdutos() {
                         </button>
                       </div>
                       {erroNova && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erroNova}</p>}
+                      <PedirSeFaltouPermissao mensagem={erroNova} />
                     </form>
                   ) : (
                     <div className="relative col-span-2 md:col-span-1">

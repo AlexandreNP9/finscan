@@ -1,10 +1,19 @@
 // Conversão entre o formato usado pela UI/API (strings no padrão brasileiro, ex: "1.234,56")
 // e o formato do Postgres (numeric como string com ponto decimal, ex: "1234.56").
 
+import type { Permissao } from '../permissoes';
+
 export class ErroValidacao extends Error {}
 
-/** Ação não permitida ao usuário no escopo atual (privilégio de grupo, grupo somente leitura) → 403. */
-export class ErroSemPermissao extends Error {}
+/**
+ * Ação não permitida ao usuário no escopo atual (privilégio de grupo, grupo somente leitura) → 403.
+ * `permissao` = o privilégio que faltou, quando o membro pode pedi-lo ao(à) dono(a) (#134).
+ */
+export class ErroSemPermissao extends Error {
+  constructor(mensagem: string, readonly permissao?: Permissao) {
+    super(mensagem);
+  }
+}
 
 /** "1.234,56" | "0,308" | 12.5 → "1234.56" | "0.308" | "12.5". Vazio → null. */
 export function brParaNumeric(valor: unknown, campo: string): string | null {

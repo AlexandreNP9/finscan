@@ -5,6 +5,7 @@ import Estrutura from './Estrutura';
 import EditorLista, { useListaServidor, type ChaveLista } from './EditorLista';
 import Botao, { Spinner } from './Botao';
 import Aviso from './Aviso';
+import { PedirSeFaltouPermissao } from './PedirPermissao';
 
 /** Disparado depois de salvar uma lista (detail = chave), para quem depende dela recarregar (ex.: saldos). */
 export const EVENTO_LISTA_SALVA = 'finscan:lista-salva';
@@ -83,6 +84,7 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
                 {resultado.texto}
               </p>
             )}
+            {resultado?.tipo === 'erro' && <PedirSeFaltouPermissao mensagem={resultado.texto} className="basis-full" />}
             {lista.sujo && !resultado && <p className="text-[14px] text-texto-3">Há alterações não salvas.</p>}
           </div>
         )}

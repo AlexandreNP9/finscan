@@ -14,6 +14,7 @@ import { mexeNaConta, saldoPorDia, saldosApos, valorNaConta } from '../../lib/ex
 import { useHoje } from '../../lib/relogio';
 import { formatarSaldo } from '../../components/SaldosContas';
 import LinhaSaldo from '../../components/painel/LinhaSaldo';
+import { PedirSeFaltouPermissao } from '../../components/PedirPermissao';
 
 /** `liquido`: no extrato de uma conta, quanto ela ganhou (+) ou perdeu (−) no mês. */
 type Grupo = { mes: string; saidas: number; entradas: number; liquido: number; transacoes: Transacao[] };
@@ -590,6 +591,7 @@ function EditarCabecalho({
         </p>
       )}
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}
+      <PedirSeFaltouPermissao mensagem={erro} />
     </div>
   );
 }
@@ -654,6 +656,7 @@ function ExcluirTransacao({ transacao, aoExcluir }: { transacao: Transacao; aoEx
         </Botao>
       )}
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}
+      <PedirSeFaltouPermissao mensagem={erro} />
     </div>
   );
 }
@@ -795,6 +798,7 @@ function TabelaItens({
         </div>
       )}
       {erro && <p role="alert" className="mt-1 text-[13px] text-erro">{erro}</p>}
+      <PedirSeFaltouPermissao mensagem={erro} />
     </div>
   );
 }

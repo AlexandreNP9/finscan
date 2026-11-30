@@ -13,7 +13,8 @@ import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { OPCOES_REGISTRAR } from '../../components/MenuRegistrar';
 import Link from 'next/link';
-import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { pecaAoDono } from '../../lib/permissoes';
 
 type DadosExtraidos = {
   sucesso?: boolean;
@@ -188,11 +189,13 @@ export default function NovaTransacao() {
       <Estrutura>
         <div className="max-w-md">
           <h1 className="text-[24px] font-semibold tracking-tight">Registrar compra</h1>
-          <Aviso tipo="info" className="mt-4">
-            {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura
-              ? 'Este grupo está disponível só para consulta.'
-              : 'Você não tem permissão para registrar compras neste grupo. Peça ao host.'}
-          </Aviso>
+          {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura ? (
+            <Aviso tipo="info" className="mt-4">Este grupo está disponível só para consulta.</Aviso>
+          ) : (
+            <Aviso tipo="info" className="mt-4" permissao="registrar">
+              Você não tem permissão para registrar compras neste grupo. {pecaAoDono(nomeDonoNo(dadosContexto))}
+            </Aviso>
+          )}
         </div>
       </Estrutura>
     );

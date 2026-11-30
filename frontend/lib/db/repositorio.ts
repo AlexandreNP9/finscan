@@ -5,6 +5,7 @@ import { agentes, categorias, categoriasEntrada, grupos, itens, sessoes, tentati
 import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarData, validarHora, validarMes } from './formato';
 import type { Privilegios } from './grupos';
 import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
+import { mensagemSemPermissao, PRIVILEGIO_DA_PERMISSAO, type Permissao } from '../permissoes';
 import type { Item, SaldoConta, Transacao } from '../../types';
 
 /** Conta de destino de uma transferência (segundo join em `agentes`). */
@@ -26,7 +27,16 @@ type TabelaLista = typeof categorias | typeof categoriasEntrada | typeof agentes
  */
 export type Escopo =
   | { tipo: 'pessoal'; usuarioId: number | null }
-  | { tipo: 'grupo'; usuarioId: number; grupoId: number; privilegios: Privilegios; somenteLeitura: boolean; ate: Date | null };
+  | {
+      tipo: 'grupo';
+      usuarioId: number;
+      grupoId: number;
+      privilegios: Privilegios;
+      somenteLeitura: boolean;
+      ate: Date | null;
+      /** Nome do(a) dono(a) (host) para as mensagens de permissão; '' se a conta foi excluída. */
+      nomeDono: string;
+    };
 
 export const escopoPessoal = (usuarioId: number | null): Escopo => ({ tipo: 'pessoal', usuarioId });
 
@@ -48,20 +58,14 @@ function transacoesDoEscopo(e: Escopo) {
   return e.tipo === 'grupo' && e.ate ? and(base, lte(transacoes.criadoEm, e.ate)) : base;
 }
 
-type Acao = 'registrar' | 'editarTodas' | 'gerenciarListas';
-
-const SEM_PERMISSAO: Record<Acao, string> = {
-  registrar: 'Você não tem permissão para registrar compras ou entradas neste grupo. Peça ao host.',
-  editarTodas: 'Você só pode editar as compras que você registrou neste grupo. Peça ao host para liberar.',
-  gerenciarListas: 'Você não tem permissão para alterar categorias, contas ou o objetivo deste grupo. Peça ao host.',
-};
-
-/** Na conta pessoal tudo é permitido; no grupo, depende do privilégio e de o grupo não estar somente leitura. */
-function exigirPermissao(e: Escopo, acao: Acao): void {
+/**
+ * Na conta pessoal tudo é permitido; no grupo, depende do privilégio e de o grupo não estar somente
+ * leitura. A falta de privilégio leva a permissão no erro, para o membro poder pedi-la (#134).
+ */
+function exigirPermissao(e: Escopo, acao: Permissao): void {
   if (e.tipo !== 'grupo') return;
   if (e.somenteLeitura) throw new ErroSemPermissao('Este grupo está disponível só para consulta.');
-  const permitido = { registrar: e.privilegios.podeRegistrar, editarTodas: e.privilegios.podeEditarTodas, gerenciarListas: e.privilegios.podeGerenciarListas }[acao];
-  if (!permitido) throw new ErroSemPermissao(SEM_PERMISSAO[acao]);
+  if (!e.privilegios[PRIVILEGIO_DA_PERMISSAO[acao]]) throw new ErroSemPermissao(mensagemSemPermissao(acao, e.nomeDono), acao);
 }
 
 /** Colunas de dono de uma linha nova de categoria/agente. */
@@ -445,7 +449,7 @@ export async function acrescentarCategoriasAosExistentes(nomes: string[], simula
     // Escopo "administrativo" do grupo: listas de grupo só usam `grupoId` (usuarioId não é lido).
     ...gruposAtivos.map((g) => ({
       rotulo: `grupo "${g.nome}"`,
-      escopo: { tipo: 'grupo', usuarioId: 0, grupoId: g.id, privilegios: { podeRegistrar: true, podeEditarTodas: true, podeGerenciarListas: true, podeConvidar: true }, somenteLeitura: false, ate: null } as Escopo,
+      escopo: { tipo: 'grupo', usuarioId: 0, grupoId: g.id, privilegios: { podeRegistrar: true, podeEditarTodas: true, podeGerenciarListas: true, podeConvidar: true }, somenteLeitura: false, ate: null, nomeDono: '' } as Escopo,
     })),
   ];
 

@@ -10,7 +10,8 @@ import { centavosParaBR, paraCentavos } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
-import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { pecaAoDono } from '../../lib/permissoes';
 import { useAgora, useHoje } from '../../lib/relogio';
 
 const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
@@ -132,11 +133,13 @@ export default function NovaEntrada() {
       <Estrutura>
         <div className="max-w-md">
           <h1 className="text-[24px] font-semibold tracking-tight">Registrar entrada</h1>
-          <Aviso tipo="info" className="mt-4">
-            {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura
-              ? 'Este grupo está disponível só para consulta.'
-              : 'Você não tem permissão para registrar entradas neste grupo. Peça ao host.'}
-          </Aviso>
+          {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura ? (
+            <Aviso tipo="info" className="mt-4">Este grupo está disponível só para consulta.</Aviso>
+          ) : (
+            <Aviso tipo="info" className="mt-4" permissao="registrar">
+              Você não tem permissão para registrar entradas neste grupo. {pecaAoDono(nomeDonoNo(dadosContexto))}
+            </Aviso>
+          )}
         </div>
       </Estrutura>
     );

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { buscarApi } from '../lib/cliente';
 import Botao, { Spinner } from './Botao';
+import { PedirSeFaltouPermissao } from './PedirPermissao';
 
 const TAMANHO_MAX = 300;
 
@@ -77,6 +78,7 @@ export default function ObjetivoCategorias() {
             {resultado.texto}
           </p>
         )}
+        {resultado?.tipo === 'erro' && <PedirSeFaltouPermissao mensagem={resultado.texto} className="basis-full" />}
         <span className="ml-auto text-[13px] text-texto-3 tabular-nums">{texto.length}/{TAMANHO_MAX}</span>
       </div>
     </section>

@@ -6,11 +6,15 @@ import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { LinkBotao, Spinner } from '../../components/Botao';
-import { BackIcon, ChevronIcon, SparkleIcon } from '../../components/icons';
+import { BackIcon, ChevronIcon, CloseIcon, SparkleIcon } from '../../components/icons';
+import { mesmoNome, ordenarCategorias } from '../../lib/categorias';
 import type { Item, SugestaoItem, Transacao } from '../../types';
-import SugestoesNovas, { type SugestaoNova } from './SugestoesNovas';
+import SugestoesNovas, { useCriarCategoria, type SugestaoNova } from './SugestoesNovas';
 
 const semCategoria = (t: Transacao) => t.items.filter((i) => i.categoria === '').length;
+
+/** Valor da opção "+ Nova categoria…" do seletor (nenhuma categoria real tem esse nome). */
+const OPCAO_NOVA = '__nova_categoria__';
 
 export default function CategorizarProdutos() {
   const [transacoes, setTransacoes] = useState<Transacao[]>([]);
@@ -28,6 +32,11 @@ export default function CategorizarProdutos() {
   const [erroSalvar, setErroSalvar] = useState('');
   // Categorias novas propostas pela IA para os itens da nota aberta (id do item → sugestão).
   const [novas, setNovas] = useState<Record<number, { nome: string; motivo: string }>>({});
+  // Categoria nova digitada na linha de um item (id do item com o campo aberto).
+  const [novaPara, setNovaPara] = useState<number | null>(null);
+  const [nomeNova, setNomeNova] = useState('');
+  const [erroNova, setErroNova] = useState('');
+  const criador = useCriarCategoria();
 
   const carregarTransacoes = () => {
     buscarApi('/api/transacoes')
@@ -69,6 +78,7 @@ export default function CategorizarProdutos() {
     setMensagemStatus('');
     setErroSalvar('');
     setNovas({});
+    setNovaPara(null);
     window.scrollTo({ top: 0 });
   };
 
@@ -125,12 +135,44 @@ export default function CategorizarProdutos() {
     }
   };
 
+  // Atualização funcional: a criação de categoria termina depois de um await e não pode
+  // sobrescrever o que o usuário escolheu nos outros itens enquanto isso.
   const atualizarCategoriaItem = (idItem: number, novaCat: string) => {
-    if (!transacaoAtiva) return;
-    setTransacaoAtiva({
-      ...transacaoAtiva,
-      items: transacaoAtiva.items.map((i) => (i.id === idItem ? { ...i, categoria: novaCat } : i)),
+    setTransacaoAtiva((t) => t && {
+      ...t,
+      items: t.items.map((i) => (i.id === idItem ? { ...i, categoria: novaCat } : i)),
     });
+  };
+
+  const abrirNova = (idItem: number) => {
+    setNovaPara(idItem);
+    setNomeNova('');
+    setErroNova('');
+  };
+
+  const incluirNaLista = (nome: string) =>
+    setCategorias((atuais) => (atuais.includes(nome) ? atuais : ordenarCategorias([...atuais, nome])));
+
+  /** Cria a categoria digitada na linha do item (ou só usa a existente de mesmo nome). */
+  const criarNova = async () => {
+    const idItem = novaPara;
+    const nome = nomeNova.trim();
+    if (idItem === null || !nome || criador.criando) return;
+    const existente = categorias.find((c) => mesmoNome(c, nome));
+    if (existente) {
+      atualizarCategoriaItem(idItem, existente);
+      setNovaPara(null);
+      return;
+    }
+    setErroNova('');
+    const erro = await criador.criar(nome, () => {
+      incluirNaLista(nome);
+      atualizarCategoriaItem(idItem, nome);
+      // Se a IA tinha sugerido a mesma categoria, a sugestão perde o sentido.
+      setNovas((atuais) => Object.fromEntries(Object.entries(atuais).filter(([, n]) => !mesmoNome(n.nome, nome))));
+    });
+    if (erro) setErroNova(erro);
+    else setNovaPara(null);
   };
 
   const salvarTransacaoCategorizada = async () => {
@@ -176,13 +218,11 @@ export default function CategorizarProdutos() {
 
   // Categoria aceita e criada: entra na lista e passa a valer para os itens que a IA indicou.
   const usarCategoriaNova = (nome: string) => {
-    setCategorias((atuais) => (atuais.includes(nome) ? atuais : [...atuais, nome]));
-    if (transacaoAtiva) {
-      setTransacaoAtiva({
-        ...transacaoAtiva,
-        items: transacaoAtiva.items.map((i) => (novas[i.id]?.nome === nome ? { ...i, categoria: nome } : i)),
-      });
-    }
+    incluirNaLista(nome);
+    setTransacaoAtiva((t) => t && {
+      ...t,
+      items: t.items.map((i) => (novas[i.id]?.nome === nome ? { ...i, categoria: nome } : i)),
+    });
     esquecerSugestao(nome);
   };
 
@@ -235,7 +275,8 @@ export default function CategorizarProdutos() {
           </div>
           {!isCategorizando && statusIA === 'erro' && <Aviso tipo="erro" className="mt-3">{mensagemStatus}</Aviso>}
 
-          <SugestoesNovas sugestoes={sugestoesNovas} aoCriar={usarCategoriaNova} aoIgnorar={esquecerSugestao} />
+          <SugestoesNovas sugestoes={sugestoesNovas} criador={criador} aoCriar={usarCategoriaNova} aoIgnorar={esquecerSugestao} />
+          {criador.painel}
 
           <ul className="mt-6 divide-y divide-linha border-t border-linha-forte">
             {transacaoAtiva.items.map((item) => {
@@ -244,20 +285,55 @@ export default function CategorizarProdutos() {
                 <li key={item.id} className="py-3 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_7rem_16rem] gap-x-4 gap-y-2 items-center">
                   <span className="text-[15px] min-w-0">{item.descricao}</span>
                   <span className="valor text-[15px]">{formatarBRL(item.vlTotal)}</span>
-                  <div className="relative col-span-2 md:col-span-1">
-                    <select
-                      value={item.categoria}
-                      onChange={e => atualizarCategoriaItem(item.id, e.target.value)}
-                      aria-label={`Categoria de ${item.descricao}`}
-                      className={`w-full min-h-11 rounded-lg border bg-superficie px-3 pr-9 text-[15px] appearance-none outline-none focus:border-acao ${
-                        pendente ? 'border-alerta text-texto-3' : 'border-linha-forte text-texto'
-                      }`}
+                  {novaPara === item.id ? (
+                    <form
+                      className="col-span-2 md:col-span-1"
+                      onSubmit={(e) => { e.preventDefault(); criarNova(); }}
                     >
-                      <option disabled value="">Escolher categoria…</option>
-                      {categorias.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-                  </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={nomeNova}
+                          maxLength={100}
+                          autoFocus
+                          onChange={(e) => { setNomeNova(e.target.value); setErroNova(''); }}
+                          onKeyDown={(e) => { if (e.key === 'Escape' && !criador.criando) setNovaPara(null); }}
+                          placeholder="Nome da categoria"
+                          aria-label={`Nova categoria para ${item.descricao}`}
+                          className="flex-1 min-w-0 min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao"
+                        />
+                        <Botao type="submit" disabled={!nomeNova.trim() || criador.criando !== null} className="px-3">
+                          {criador.criando ? <Spinner /> : 'Criar'}
+                        </Botao>
+                        <button
+                          type="button"
+                          onClick={() => setNovaPara(null)}
+                          disabled={criador.criando !== null}
+                          aria-label="Cancelar nova categoria"
+                          className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg text-texto-3 hover:bg-black/5"
+                        >
+                          <CloseIcon />
+                        </button>
+                      </div>
+                      {erroNova && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erroNova}</p>}
+                    </form>
+                  ) : (
+                    <div className="relative col-span-2 md:col-span-1">
+                      <select
+                        value={item.categoria}
+                        onChange={e => (e.target.value === OPCAO_NOVA ? abrirNova(item.id) : atualizarCategoriaItem(item.id, e.target.value))}
+                        aria-label={`Categoria de ${item.descricao}`}
+                        className={`w-full min-h-11 rounded-lg border bg-superficie px-3 pr-9 text-[15px] appearance-none outline-none focus:border-acao ${
+                          pendente ? 'border-alerta text-texto-3' : 'border-linha-forte text-texto'
+                        }`}
+                      >
+                        <option disabled value="">Escolher categoria…</option>
+                        {categorias.map(c => <option key={c} value={c}>{c}</option>)}
+                        <option value={OPCAO_NOVA}>+ Nova categoria…</option>
+                      </select>
+                      <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+                    </div>
+                  )}
                 </li>
               );
             })}

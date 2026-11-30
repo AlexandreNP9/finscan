@@ -28,7 +28,7 @@ import {
 import { ErroValidacao } from './db/formato';
 import { avaliarSenha, TAMANHO_MAXIMO_SENHA, TAMANHO_MINIMO_SENHA } from './senha';
 import { enviarEmail, smtpConfigurado } from './email';
-import { buscarParticipacao, listarGruposDoUsuario, privilegiosEfetivos, type Privilegios } from './db/grupos';
+import { buscarParticipacao, contarPedidosParaDono, listarGruposDoUsuario, meusPedidosPendentes, privilegiosEfetivos, type Privilegios } from './db/grupos';
 
 // Sessões ficam no banco: o cookie (HTTP-only) carrega um token aleatório e a tabela `sessoes`
 // guarda só o SHA-256 dele. Assim o logout revoga a sessão e não é preciso nenhum segredo no .env.
@@ -162,11 +162,11 @@ export async function criarSessao(usuarioId: number): Promise<void> {
  * Endereço do app para o link do e-mail. Com SMTP configurado, exige `URL_PUBLICA`: montar o link a
  * partir do cabeçalho Host deixaria quem forja esse cabeçalho receber o token da vítima.
  */
-async function urlPublica(): Promise<string> {
+export async function urlPublica(): Promise<string> {
   const configurada = process.env.URL_PUBLICA?.trim().replace(/\/+$/, '');
   if (configurada) return configurada;
   if (smtpConfigurado()) {
-    throw new Error('URL_PUBLICA não definida: necessária para enviar links de redefinição por e-mail.');
+    throw new Error('URL_PUBLICA não definida: necessária para enviar links por e-mail.');
   }
   const h = await headers();
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3000';
@@ -307,6 +307,8 @@ export type Contexto =
       grupoId: number;
       nome: string;
       souHost: boolean;
+      /** Nome do(a) dono(a) (host) do grupo, para as mensagens de permissão; '' se a conta foi excluída. */
+      nomeDono: string;
       privilegios: Privilegios;
       /** Ex-membro ou grupo finalizado: só consulta. */
       somenteLeitura: boolean;
@@ -324,12 +326,13 @@ async function acessoAoGrupo(usuarioId: number, grupoId: number): Promise<{ esco
   const somenteLeitura = motivo !== null;
   const privilegios = privilegiosEfetivos(p);
   return {
-    escopo: { tipo: 'grupo', usuarioId, grupoId, privilegios, somenteLeitura, ate },
+    escopo: { tipo: 'grupo', usuarioId, grupoId, privilegios, somenteLeitura, ate, nomeDono: p.nomeDono },
     contexto: {
       tipo: 'grupo',
       grupoId,
       nome: p.grupo.nome,
       souHost: p.souHost,
+      nomeDono: p.nomeDono,
       privilegios,
       somenteLeitura,
       motivo,
@@ -357,15 +360,25 @@ export async function exigirEscopo(): Promise<{ usuario: Usuario; escopo: Escopo
   return { usuario, escopo: escopoPessoal(usuario.id), contexto: { tipo: 'pessoal' } };
 }
 
-/** Contexto atual e os grupos para onde o usuário pode alternar (os encerrados marcados como histórico). */
+/**
+ * Contexto atual e os grupos para onde o usuário pode alternar (os encerrados marcados como
+ * histórico). Também leva os pedidos de permissão (#134): `meusPedidos` = os pendentes do usuário
+ * no grupo atual; `pedidosParaResponder` = quantos esperam por ele como dono(a) (menu da conta).
+ */
 export async function contextoEOpcoes() {
   const { usuario, contexto } = await exigirEscopo();
-  const grupos = (await listarGruposDoUsuario(usuario.id)).map((g) => ({
+  const ativoNoGrupo = contexto.tipo === 'grupo' && !contexto.somenteLeitura && !contexto.souHost;
+  const [lista, meusPedidos, pedidosParaResponder] = await Promise.all([
+    listarGruposDoUsuario(usuario.id),
+    ativoNoGrupo ? meusPedidosPendentes(usuario.id, contexto.grupoId) : Promise.resolve([]),
+    contarPedidosParaDono(usuario.id),
+  ]);
+  const grupos = lista.map((g) => ({
     grupoId: g.id,
     nome: g.nome,
     historico: g.saiu || g.finalizado,
   }));
-  return { contexto, grupos };
+  return { contexto, grupos, meusPedidos, pedidosParaResponder };
 }
 
 /** Troca o contexto da sessão (null = conta pessoal). Grupo de que nunca participou → ErroValidacao. */

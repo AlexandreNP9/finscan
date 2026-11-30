@@ -6,7 +6,8 @@ import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import FormularioManual from '../nova-transacao/FormularioManual';
 import { buscarApi } from '../../lib/cliente';
-import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
+import { pecaAoDono } from '../../lib/permissoes';
 
 /** Gasto sem nota fiscal, direto do menu "Registrar" (o mesmo formulário de /nova-transacao). */
 export default function NovoGasto() {
@@ -37,11 +38,13 @@ export default function NovoGasto() {
       <Estrutura>
         <div className="max-w-md">
           <h1 className="text-[24px] font-semibold tracking-tight">Registrar gasto</h1>
-          <Aviso tipo="info" className="mt-4">
-            {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura
-              ? 'Este grupo está disponível só para consulta.'
-              : 'Você não tem permissão para registrar compras neste grupo. Peça ao host.'}
-          </Aviso>
+          {dadosContexto?.contexto.tipo === 'grupo' && dadosContexto.contexto.somenteLeitura ? (
+            <Aviso tipo="info" className="mt-4">Este grupo está disponível só para consulta.</Aviso>
+          ) : (
+            <Aviso tipo="info" className="mt-4" permissao="registrar">
+              Você não tem permissão para registrar compras neste grupo. {pecaAoDono(nomeDonoNo(dadosContexto))}
+            </Aviso>
+          )}
         </div>
       </Estrutura>
     );

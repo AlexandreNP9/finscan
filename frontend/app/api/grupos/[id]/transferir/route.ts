@@ -13,6 +13,6 @@ export async function POST(request: Request, ctx: RouteContext<'/api/grupos/[id]
     }
     return NextResponse.json({ sucesso: true });
   } catch (error) {
-    return respostaDeErro(error, 'Erro ao transferir o papel de host');
+    return respostaDeErro(error, 'Erro ao transferir o papel de dono(a) do grupo');
   }
 }

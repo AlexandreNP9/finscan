@@ -30,7 +30,7 @@ import RankingBarras from '../components/painel/RankingBarras';
 import SeletorPeriodo from '../components/painel/SeletorPeriodo';
 import VariacaoPrecos from '../components/painel/VariacaoPrecos';
 import QuandoGasta from '../components/painel/QuandoGasta';
-import BarraSegmentada from '../components/painel/BarraSegmentada';
+import Rosca from '../components/painel/Rosca';
 import EntradasSaidasMensal from '../components/painel/EntradasSaidasMensal';
 import CalendarioGastos from '../components/painel/CalendarioGastos';
 import Detalhe from '../components/painel/Detalhe';
@@ -161,7 +161,11 @@ export default function Dashboard() {
 
   const totalDetalhe = itensDetalhados.reduce((s, i) => s + i.valor, 0);
 
-  const composicao = useMemo(() => composicaoPorCategoria(categorias, semCategoria), [categorias, semCategoria]);
+  const composicao = useMemo(() => composicaoPorCategoria(categorias, semCategoria, 6), [categorias, semCategoria]);
+  const composicaoEntradas = useMemo(
+    () => composicaoPorCategoria(resumoEntradas.categorias, resumoEntradas.semCategoria, 6),
+    [resumoEntradas],
+  );
   const mesesEvolucao = evolucao.map((p) => p.mes).join(',');
   const entradasSaidas = useMemo(() => entradasSaidasPorMes(transacoes, mesesEvolucao ? mesesEvolucao.split(',') : []), [transacoes, mesesEvolucao]);
   // O calendário só faz sentido para um mês.
@@ -292,8 +296,24 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="mt-10 md:max-w-3xl">
-        <BarraSegmentada partes={composicao} total={totalPeriodo} aoClicar={setCategoriaDetalhe} />
+      <div className={`mt-10 grid gap-10 ${entradas.length > 0 ? 'lg:grid-cols-2 lg:gap-x-12' : 'md:max-w-2xl'}`}>
+        <Rosca
+          id="titulo-composicao"
+          titulo="Para onde foi o dinheiro"
+          partes={composicao}
+          total={totalPeriodo}
+          vazio="Nenhuma compra neste período."
+          aoClicar={setCategoriaDetalhe}
+        />
+        {entradas.length > 0 && (
+          <Rosca
+            id="titulo-entradas"
+            titulo="Entradas por categoria"
+            partes={composicaoEntradas}
+            total={resumoEntradas.total}
+            vazio="Nenhuma entrada neste período."
+          />
+        )}
       </div>
 
       <div className="mt-10 grid gap-10 lg:grid-cols-2 lg:gap-x-12">
@@ -309,16 +329,6 @@ export default function Dashboard() {
           ]}
         />
 
-        {entradas.length > 0 && (
-          <RankingBarras
-            id="titulo-entradas"
-            titulo="Entradas por categoria"
-            total={resumoEntradas.total}
-            vazio="Nenhuma entrada neste período."
-            linhas={resumoEntradas.categorias}
-            rodape={[{ nome: 'Sem categoria', valor: resumoEntradas.semCategoria }]}
-          />
-        )}
 
         <RankingBarras
           id="titulo-fontes"

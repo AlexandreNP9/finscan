@@ -259,10 +259,10 @@ export const SEM_CATEGORIA = 'Sem categoria';
 export const OUTRAS = 'Outras';
 
 /**
- * Partes da barra segmentada "Para onde foi o dinheiro": as `max` maiores categorias e o resto
+ * Partes de uma rosca por categoria ("Para onde foi o dinheiro", entradas): as `max` maiores e o resto
  * (outras categorias + itens sem categoria) somado em "Outras". `categorias` já vem ordenado.
  */
-export function composicaoPorCategoria(categorias: Linha[], semCategoria: number, max = 5): Linha[] {
+export function composicaoPorCategoria(categorias: Linha[], semCategoria: number, max = 6): Linha[] {
   const principais = categorias.slice(0, max);
   const resto = categorias.slice(max).reduce((s, c) => s + c.valor, 0) + semCategoria;
   return resto > 0.005 ? [...principais, { nome: OUTRAS, valor: resto }] : principais;

@@ -22,10 +22,12 @@ type Props = {
   children?: ReactNode;
   /** Conteúdo acima do título (ex.: abas entre categorias de gasto e de entrada). */
   topo?: ReactNode;
+  /** Frase da confirmação de renomear (listas com renomear: contas). */
+  avisoRenomear?: string;
 };
 
 /** Página de edição de uma lista do usuário (categorias ou contas). */
-export default function PaginaLista({ chave, titulo, descricao, rotulo, placeholder, sugestoes, vazio, children, topo }: Props) {
+export default function PaginaLista({ chave, titulo, descricao, rotulo, placeholder, sugestoes, vazio, children, topo, avisoRenomear }: Props) {
   const lista = useListaServidor(chave);
   const [salvando, setSalvando] = useState(false);
   const [resultado, setResultado] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
@@ -45,6 +47,16 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
     setResultado(erro ? { tipo: 'erro', texto: erro } : { tipo: 'sucesso', texto: 'Alterações salvas.' });
     if (!erro) window.dispatchEvent(new CustomEvent(EVENTO_LISTA_SALVA, { detail: chave }));
   };
+
+  const renomearNaLista = lista.renomear;
+  const renomear = renomearNaLista && (async (antigo: string, novo: string) => {
+    const erro = await renomearNaLista(antigo, novo);
+    if (!erro) {
+      setResultado({ tipo: 'sucesso', texto: `"${antigo}" agora se chama "${novo}".` });
+      window.dispatchEvent(new CustomEvent(EVENTO_LISTA_SALVA, { detail: chave }));
+    }
+    return erro;
+  });
 
   return (
     <Estrutura>
@@ -68,6 +80,8 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
               placeholder={placeholder}
               sugestoes={sugestoes}
               vazio={vazio}
+              aoRenomear={renomear}
+              avisoRenomear={avisoRenomear}
             />
           )}
         </div>

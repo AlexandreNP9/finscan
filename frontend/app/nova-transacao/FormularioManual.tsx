@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { BackIcon, ChevronIcon, CloseIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, formatarBRL, paraCentavos } from '../../lib/moeda';
+import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { useAgora, useHoje } from '../../lib/relogio';
@@ -85,7 +86,6 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       if (!l.descricao.trim()) e.descricao = 'Descreva o gasto.';
       const centavos = paraCentavos(l.valor);
       if (!l.valor.trim()) e.valor = 'Informe o valor.';
-      else if (centavos === null) e.valor = 'Use o formato 1500,00.';
       else if (centavos === 0) e.valor = 'O valor precisa ser maior que zero.';
       if (e.descricao || e.valor) novos[l.chave] = e;
     }
@@ -246,14 +246,12 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
               <div className="col-span-2 sm:col-span-1 grid grid-cols-2 sm:contents gap-3">
                 <div>
                   <label htmlFor={id('valor')} className={rotulo}>Valor (R$)</label>
-                  <input
+                  <CampoDinheiro
                     id={id('valor')}
-                    inputMode="decimal"
-                    value={l.valor}
-                    onChange={(ev) => alterarLinha(l.chave, { valor: ev.target.value })}
-                    placeholder="0,00"
+                    valor={l.valor}
+                    aoMudar={(v) => alterarLinha(l.chave, { valor: v })}
                     aria-invalid={!!e.valor}
-                    className={`${campo} tabular-nums ${e.valor ? 'border-erro' : ''}`}
+                    className={`${campo} ${e.valor ? 'border-erro' : ''}`}
                   />
                   {e.valor && <p role="alert" className="mt-1.5 text-[13px] text-erro">{e.valor}</p>}
                 </div>

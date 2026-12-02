@@ -6,6 +6,7 @@ import { brParaNumeric, ErroSemPermissao, ErroValidacao, numericParaBr, validarD
 import type { Privilegios } from './grupos';
 import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
 import { mensagemSemPermissao, PRIVILEGIO_DA_PERMISSAO, type Permissao } from '../permissoes';
+import { mesmoNome } from '../categorias';
 import type { Item, SaldoConta, Transacao } from '../../types';
 
 /** Conta de destino de uma transferência (segundo join em `agentes`). */
@@ -421,6 +422,37 @@ export async function definirSaldoInicial(escopo: Escopo, nome: unknown, saldo: 
     .where(and(doEscopo(agentes, escopo), eq(agentes.nome, nomeConta)))
     .returning({ id: agentes.id });
   if (atualizados.length === 0) throw new ErroValidacao(`Agente "${nomeConta}" não está cadastrado.`);
+}
+
+/**
+ * Renomeia uma conta alterando o próprio registro (#140). Como transações, transferências e o saldo
+ * apontam para o `id`, tudo continua ligado a ela. Renomear pela lista (POST de `/api/agentes`)
+ * apagaria a conta e criaria outra, perdendo esses vínculos. Devolve o nome gravado.
+ */
+export async function renomearAgente(escopo: Escopo, nomeAtual: unknown, nomeNovo: unknown): Promise<string> {
+  exigirPermissao(escopo, 'gerenciarListas');
+  const atual = texto(nomeAtual);
+  const novo = texto(nomeNovo);
+  if (!novo) throw new ErroValidacao('Informe o novo nome da conta.');
+  if (novo.length > 100) throw new ErroValidacao('O nome da conta pode ter no máximo 100 caracteres.');
+
+  const contas = await db.select({ id: agentes.id, nome: agentes.nome }).from(agentes).where(doEscopo(agentes, escopo));
+  const conta = contas.find((c) => c.nome === atual);
+  if (!conta) throw new ErroValidacao(`A conta "${atual}" não está cadastrada.`);
+  if (novo === conta.nome) return novo;
+  // Ignora maiúsculas e acentos, mas deixa corrigir a grafia da própria conta ("nubank" → "Nubank").
+  const outra = contas.find((c) => c.id !== conta.id && mesmoNome(c.nome, novo));
+  if (outra) throw new ErroValidacao(`Já existe a conta "${outra.nome}".`);
+
+  try {
+    await db.update(agentes).set({ nome: novo }).where(eq(agentes.id, conta.id));
+  } catch (error) {
+    // Outra aba criou o mesmo nome entre a leitura e o update (violação de unicidade).
+    const codigo = (error as { code?: string; cause?: { code?: string } }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+    if (codigo === '23505') throw new ErroValidacao(`Já existe a conta "${novo}".`);
+    throw error;
+  }
+  return novo;
 }
 
 export type ResumoNovasCategorias = {

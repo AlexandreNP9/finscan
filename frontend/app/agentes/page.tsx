@@ -12,6 +12,7 @@ export default function GerenciarAgentes() {
       placeholder="Ex.: Cartão Inter"
       sugestoes={SUGESTOES_AGENTES}
       vazio="Nenhuma conta cadastrada."
+      avisoRenomear="As transações, transferências e o saldo continuam ligados a esta conta."
     >
       <SaldosContas />
     </PaginaLista>

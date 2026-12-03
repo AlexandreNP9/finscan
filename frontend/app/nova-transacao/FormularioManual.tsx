@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { BackIcon, ChevronIcon, CloseIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
@@ -16,9 +16,7 @@ type ErrosLinha = { descricao?: string; valor?: string };
 const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 const rotulo = 'block text-[13px] font-medium text-texto-2 mb-1.5';
 
-let proximaChave = 1;
-const novaLinha = (): Linha => ({ chave: proximaChave++, descricao: '', valor: '', categoria: '' });
-
+const novaLinha = (chave: number): Linha => ({ chave, descricao: '', valor: '', categoria: '' });
 
 type Props = {
   listaAgentes: string[];
@@ -44,7 +42,10 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
   // null = acompanha o mês da data, até o usuário escolher outro.
   const [mesReferencia, setMesReferencia] = useState<string | null>(null);
-  const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha()]);
+  // Chaves contadas por instância, começando em 1: um contador de módulo continuava de onde a
+  // pré-renderização parou e os ids (descricao-1 × descricao-2) não batiam na hidratação.
+  const proximaChave = useRef(2);
+  const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha(1)]);
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
 
   const [erros, setErros] = useState<Record<number, ErrosLinha>>({});
@@ -278,7 +279,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       </ul>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <Botao variante="discreto" onClick={() => setLinhas((atuais) => [...atuais, novaLinha()])}>
+        <Botao variante="discreto" onClick={() => { const chave = proximaChave.current++; setLinhas((atuais) => [...atuais, novaLinha(chave)]); }}>
           + Adicionar item
         </Botao>
         <p className="text-[15px]">

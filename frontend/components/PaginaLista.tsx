@@ -22,7 +22,7 @@ type Props = {
   children?: ReactNode;
   /** Conteúdo acima do título (ex.: abas entre categorias de gasto e de entrada). */
   topo?: ReactNode;
-  /** Frase da confirmação de renomear (listas com renomear: contas). */
+  /** Frase extra da confirmação de renomear: o que continua ligado ao item. */
   avisoRenomear?: string;
 };
 
@@ -48,15 +48,14 @@ export default function PaginaLista({ chave, titulo, descricao, rotulo, placehol
     if (!erro) window.dispatchEvent(new CustomEvent(EVENTO_LISTA_SALVA, { detail: chave }));
   };
 
-  const renomearNaLista = lista.renomear;
-  const renomear = renomearNaLista && (async (antigo: string, novo: string) => {
-    const erro = await renomearNaLista(antigo, novo);
+  const renomear = async (antigo: string, novo: string) => {
+    const erro = await lista.renomear(antigo, novo);
     if (!erro) {
       setResultado({ tipo: 'sucesso', texto: `"${antigo}" agora se chama "${novo}".` });
       window.dispatchEvent(new CustomEvent(EVENTO_LISTA_SALVA, { detail: chave }));
     }
     return erro;
-  });
+  };
 
   return (
     <Estrutura>

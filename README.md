@@ -100,6 +100,10 @@ pnpm dev
 ```
 Ao alterar `frontend/lib/db/schema.ts`, gere uma nova migration com `pnpm db:generate`.
 
+### Ver o banco no navegador
+- **Drizzle Studio:** dentro de `frontend/`, rode `pnpm db:studio` e abra https://local.drizzle.studio (a página conversa com um servidor local na porta 4983; usa a `DATABASE_URL` de `frontend/.env`).
+- **pgAdmin:** na raiz, `docker compose --profile ferramentas up -d pgadmin` e abra http://localhost:5050. Não há login (só escuta em 127.0.0.1) e o servidor **FinScan** já vem cadastrado; na primeira conexão ele pede a senha do banco (`POSTGRES_PASSWORD`, padrão `finscan`). Para parar: `docker compose --profile ferramentas stop pgadmin`.
+
 ### Importar os dados antigos (opcional, uma vez)
 Para levar as transações, categorias e agentes de `frontend/data/*.json` para a conta de um usuário já cadastrado:
 ```bash

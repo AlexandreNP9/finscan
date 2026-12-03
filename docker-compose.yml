@@ -1,6 +1,8 @@
 # Sobe o FinScan completo (app Next.js + PostgreSQL) a partir da raiz do repositório:
 #   cp .env.example .env   # opcional; sem ele valem os padrões abaixo
 #   docker compose up --build -d
+# pgAdmin (opcional, só para desenvolvimento): docker compose --profile ferramentas up -d pgadmin
+#   → http://localhost:5050, já com o servidor "FinScan" cadastrado (pede a senha do banco na 1ª vez).
 # Variáveis lidas do .env da raiz (veja .env.example): GEMINI_API_KEY, POSTGRES_PASSWORD e, para
 # e-mail, SMTP_* e URL_PUBLICA.
 services:
@@ -46,5 +48,27 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       URL_PUBLICA: ${URL_PUBLICA:-}
 
+  # Opcional: só sobe com `--profile ferramentas`. Sem login (modo desktop) e escutando apenas em
+  # 127.0.0.1, para não expor o banco na rede.
+  pgadmin:
+    image: dpage/pgadmin4
+    profiles: ["ferramentas"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5050:80"
+    environment:
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      # Exigidos pela imagem para iniciar; no modo desktop não há tela de login.
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: finscan
+    volumes:
+      - ./ferramentas/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - finscan-pgadmin:/var/lib/pgadmin
+
 volumes:
   finscan-db:
+  finscan-pgadmin:

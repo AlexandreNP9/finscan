@@ -29,6 +29,7 @@ pnpm db:categorias-padrao [--simular] [nome ...]  # add categories (default: tho
 pnpm db:studio    # Drizzle Studio
 docker compose up --build -d   # (repo root) app + Postgres (db exposed on host port 5433)
 docker compose up -d db        # (repo root) only Postgres, for running `pnpm dev` locally
+docker compose --profile ferramentas up -d pgadmin   # (repo root) optional pgAdmin on http://localhost:5050 (no login, 127.0.0.1 only; server "FinScan" preregistered from ferramentas/pgadmin/servers.json)
 docker compose logs -f app     # (repo root) view scraping/API logs
 docker compose exec app pnpm db:seed <email>   # run scripts inside the app container
 ```

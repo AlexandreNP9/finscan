@@ -464,32 +464,38 @@ export async function definirSaldoInicial(escopo: Escopo, nome: unknown, saldo: 
   if (atualizados.length === 0) throw new ErroValidacao(`Agente "${nomeConta}" não está cadastrado.`);
 }
 
+/** Como cada lista é chamada nas mensagens de erro. */
+function rotuloDaLista(tabela: TabelaLista): string {
+  return tabela === agentes ? 'conta' : tabela === categoriasEntrada ? 'categoria de entrada' : 'categoria';
+}
+
 /**
- * Renomeia uma conta alterando o próprio registro (#140). Como transações, transferências e o saldo
- * apontam para o `id`, tudo continua ligado a ela. Renomear pela lista (POST de `/api/agentes`)
- * apagaria a conta e criaria outra, perdendo esses vínculos. Devolve o nome gravado.
+ * Renomeia um nome da lista no próprio registro (#140, #148): o `id` não muda, então itens,
+ * entradas, transações, transferências, saldo e posição continuam ligados a ele. Renomear pelo
+ * POST da lista apagaria o registro e criaria outro.
  */
-export async function renomearAgente(escopo: Escopo, nomeAtual: unknown, nomeNovo: unknown): Promise<string> {
+export async function renomearNaLista(tabela: TabelaLista, escopo: Escopo, nomeAtual: unknown, nomeNovo: unknown): Promise<string> {
   exigirPermissao(escopo, 'gerenciarListas');
+  const rotulo = rotuloDaLista(tabela);
   const atual = texto(nomeAtual);
   const novo = texto(nomeNovo);
-  if (!novo) throw new ErroValidacao('Informe o novo nome da conta.');
-  if (novo.length > 100) throw new ErroValidacao('O nome da conta pode ter no máximo 100 caracteres.');
+  if (!novo) throw new ErroValidacao(`Informe o novo nome da ${rotulo}.`);
+  if (novo.length > 100) throw new ErroValidacao(`O nome da ${rotulo} pode ter no máximo 100 caracteres.`);
 
-  const contas = await db.select({ id: agentes.id, nome: agentes.nome }).from(agentes).where(doEscopo(agentes, escopo));
-  const conta = contas.find((c) => c.nome === atual);
-  if (!conta) throw new ErroValidacao(`A conta "${atual}" não está cadastrada.`);
-  if (novo === conta.nome) return novo;
-  // Ignora maiúsculas e acentos, mas deixa corrigir a grafia da própria conta ("nubank" → "Nubank").
-  const outra = contas.find((c) => c.id !== conta.id && mesmoNome(c.nome, novo));
-  if (outra) throw new ErroValidacao(`Já existe a conta "${outra.nome}".`);
+  const linhas = await db.select({ id: tabela.id, nome: tabela.nome }).from(tabela).where(doEscopo(tabela, escopo));
+  const linha = linhas.find((l) => l.nome === atual);
+  if (!linha) throw new ErroValidacao(`A ${rotulo} "${atual}" não está cadastrada.`);
+  if (novo === linha.nome) return novo;
+  // Ignora maiúsculas e acentos, mas deixa corrigir a grafia do próprio nome ("mercado" → "Mercado").
+  const outra = linhas.find((l) => l.id !== linha.id && mesmoNome(l.nome, novo));
+  if (outra) throw new ErroValidacao(`Já existe a ${rotulo} "${outra.nome}".`);
 
   try {
-    await db.update(agentes).set({ nome: novo }).where(eq(agentes.id, conta.id));
+    await db.update(tabela).set({ nome: novo }).where(eq(tabela.id, linha.id));
   } catch (error) {
     // Outra aba criou o mesmo nome entre a leitura e o update (violação de unicidade).
     const codigo = (error as { code?: string; cause?: { code?: string } }).code ?? (error as { cause?: { code?: string } }).cause?.code;
-    if (codigo === '23505') throw new ErroValidacao(`Já existe a conta "${novo}".`);
+    if (codigo === '23505') throw new ErroValidacao(`Já existe a ${rotulo} "${novo}".`);
     throw error;
   }
   return novo;

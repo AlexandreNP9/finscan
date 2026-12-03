@@ -11,6 +11,7 @@ export default function GerenciarCategoriasEntrada() {
       rotulo="Nova categoria de entrada"
       placeholder="Ex.: Aluguel recebido"
       vazio="Nenhuma categoria de entrada cadastrada."
+      avisoRenomear="As entradas dessa categoria continuam nela."
     />
   );
 }

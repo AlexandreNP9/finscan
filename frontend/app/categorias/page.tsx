@@ -12,6 +12,7 @@ export default function GerenciarCategorias() {
       rotulo="Nova categoria"
       placeholder="Ex.: Pet Shop"
       vazio="Nenhuma categoria cadastrada."
+      avisoRenomear="Os itens dessa categoria continuam nela."
     >
       <ObjetivoCategorias />
     </PaginaLista>

@@ -122,6 +122,46 @@ export async function acrescentarNomes(tabela: TabelaLista, nomes: string[], esc
     .onConflictDoNothing({ target: [tabela.usuarioId, tabela.grupoId, tabela.nome] });
 }
 
+/**
+ * Cria um nome na lista sem sair do formulário ("+ Nova conta…", "+ Nova categoria…"; #137, #139).
+ * Se já houver um igual ignorando acentos/maiúsculas, nada é criado e volta o nome existente.
+ * Categorias entram antes de "Outros" (como as padrão acrescentadas depois); contas, no fim.
+ */
+export async function criarNaLista(tabela: TabelaLista, nome: unknown, escopo: Escopo): Promise<{ nome: string; criado: boolean }> {
+  exigirPermissao(escopo, 'gerenciarListas');
+  const limpo = texto(nome);
+  if (!limpo) throw new ErroValidacao('Informe o nome.');
+  if (limpo.length > 100) throw new ErroValidacao('O nome pode ter no máximo 100 caracteres.');
+
+  return db.transaction(async (tx) => {
+    const atuais = await tx
+      .select({ id: tabela.id, nome: tabela.nome, ordem: tabela.ordem })
+      .from(tabela)
+      .where(doEscopo(tabela, escopo))
+      .orderBy(asc(tabela.ordem), asc(tabela.id));
+    const existente = atuais.find((l) => mesmoNome(l.nome, limpo));
+    if (existente) return { nome: existente.nome, criado: false };
+
+    const outros = tabela === agentes ? undefined : atuais.find((l) => mesmoNome(l.nome, 'Outros'));
+    let ordem = atuais.reduce((maior, l) => Math.max(maior, l.ordem), -1) + 1;
+    if (outros) {
+      // Abre espaço: "Outros" e o que vier depois dele descem uma posição.
+      ordem = outros.ordem;
+      await tx
+        .update(tabela)
+        .set({ ordem: sql`${tabela.ordem} + 1` })
+        .where(and(doEscopo(tabela, escopo), sql`${tabela.ordem} >= ${ordem}`));
+    }
+    const inseridos = await tx
+      .insert(tabela)
+      .values({ ...donoDaLista(escopo), nome: limpo, ordem })
+      .onConflictDoNothing({ target: [tabela.usuarioId, tabela.grupoId, tabela.nome] })
+      .returning({ id: tabela.id });
+    // Outra aba criou o mesmo nome entre a leitura e o insert.
+    return { nome: limpo, criado: inseridos.length > 0 };
+  });
+}
+
 // ---------- Objetivo (do usuário ou do grupo) e remapeamento de categorias ----------
 
 const TAMANHO_MAX_OBJETIVO = 300;

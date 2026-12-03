@@ -28,7 +28,7 @@ export default function NovoGasto() {
         .finally(() => setAgentesCarregados(true));
     };
     carregarAgentes();
-    // "Cadastrar" abre /agentes em outra aba; ao voltar, a lista é recarregada sem perder o formulário.
+    // Se a conta for cadastrada em outra aba (/agentes), a lista é recarregada ao voltar.
     window.addEventListener('focus', carregarAgentes);
     return () => window.removeEventListener('focus', carregarAgentes);
   }, []);
@@ -56,6 +56,7 @@ export default function NovoGasto() {
         key={versao}
         listaAgentes={listaAgentes}
         agentesCarregados={agentesCarregados}
+        aoCriarAgente={(nome) => setListaAgentes((atuais) => [...atuais, nome])}
         aoVoltar={() => router.back()}
         aoSalvar={() => {
           setVersao((v) => v + 1);

@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
-import { ChevronIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, paraCentavos } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
+import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
+import { ordenarCategorias } from '../../lib/categorias';
 import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 import { pecaAoDono } from '../../lib/permissoes';
 import { useAgora, useHoje } from '../../lib/relogio';
@@ -45,6 +46,7 @@ export default function NovaEntrada() {
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [agentesCarregados, setAgentesCarregados] = useState(false);
+  const seletorAgente = useRef<ControleSeletor>(null);
 
   const [erros, setErros] = useState<Erros>({});
   const [erroSalvar, setErroSalvar] = useState('');
@@ -63,7 +65,7 @@ export default function NovaEntrada() {
         .finally(() => setAgentesCarregados(true));
     };
     carregarAgentes();
-    // "Cadastrar" abre /agentes em outra aba; ao voltar, a lista é recarregada sem perder o formulário.
+    // Se a conta for cadastrada em outra aba (/agentes), a lista é recarregada ao voltar.
     window.addEventListener('focus', carregarAgentes);
     return () => window.removeEventListener('focus', carregarAgentes);
   }, []);
@@ -179,13 +181,18 @@ export default function NovaEntrada() {
 
           <div>
             <label htmlFor="categoria" className={rotulo}>Categoria</label>
-            <div className="relative">
-              <select id="categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${campo} appearance-none pr-9`}>
-                <option value="">Sem categoria</option>
-                {listaCategorias.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-            </div>
+            <SeletorComCriar
+              id="categoria"
+              valor={categoria}
+              aoMudar={setCategoria}
+              opcoes={listaCategorias}
+              opcaoVazia="Sem categoria"
+              rotuloNova="+ Nova categoria de entrada…"
+              placeholder="Nome da categoria"
+              rota="/api/categorias-entrada/nova"
+              aoCriar={(nome) => setListaCategorias((atuais) => ordenarCategorias([...atuais, nome]))}
+              className={campo}
+            />
             <p className="mt-1.5 text-[13px] text-texto-3">
               <Link href="/categorias/entradas" className="text-acao underline underline-offset-2">Editar categorias de entrada</Link>
             </p>
@@ -225,17 +232,23 @@ export default function NovaEntrada() {
 
           <div>
             <label htmlFor="agente" className={rotulo}>Recebido em</label>
-            <div className="relative">
-              <select id="agente" value={agenteEscolhido} onChange={(e) => setAgente(e.target.value)} className={`${campo} appearance-none pr-9`}>
-                <option value="">Definir depois</option>
-                {listaAgentes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
-              </select>
-              <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-            </div>
+            <SeletorComCriar
+              ref={seletorAgente}
+              id="agente"
+              valor={agenteEscolhido}
+              aoMudar={setAgente}
+              opcoes={listaAgentes}
+              opcaoVazia="Definir depois"
+              rotuloNova="+ Nova conta…"
+              placeholder="Nome da conta"
+              rota="/api/agentes/nova"
+              aoCriar={(nome) => setListaAgentes((atuais) => [...atuais, nome])}
+              className={campo}
+            />
             {agentesCarregados && listaAgentes.length === 0 && (
               <p className="mt-1.5 text-[13px] text-texto-3">
                 Nenhuma conta cadastrada.{' '}
-                <a href="/agentes" target="_blank" rel="noopener" className="text-acao underline underline-offset-2">Cadastrar</a>
+                <button type="button" onClick={() => seletorAgente.current?.abrirNova()} className="text-acao underline underline-offset-2">Cadastrar</button>
               </p>
             )}
           </div>

@@ -101,14 +101,14 @@ pnpm dev
 Ao alterar `frontend/lib/db/schema.ts`, gere uma nova migration com `pnpm db:generate`.
 
 ### Ver o banco no navegador
-- **Drizzle Studio:** dentro de `frontend/`, rode `pnpm db:studio` e abra https://local.drizzle.studio (a página conversa com um servidor local na porta 4983; usa a `DATABASE_URL` de `frontend/.env`).
-- **pgAdmin:** na raiz, `docker compose --profile ferramentas up -d pgadmin` e abra http://localhost:5050. Não há login (só escuta em 127.0.0.1) e o servidor **FinScan** já vem cadastrado; na primeira conexão ele pede a senha do banco (`POSTGRES_PASSWORD`, padrão `finscan`). Para parar: `docker compose --profile ferramentas stop pgadmin`.
-
-### Importar os dados antigos (opcional, uma vez)
-Para levar as transações, categorias e agentes de `frontend/data/*.json` para a conta de um usuário já cadastrado:
+Na raiz, suba as ferramentas junto com o app (não sobem no `docker compose up` normal):
 ```bash
-docker compose exec app pnpm db:seed seu@email.com
+docker compose --profile ferramentas up -d
 ```
+- **pgAdmin:** http://localhost:5050. Não há login (só escuta em 127.0.0.1) e o servidor **FinScan** já vem cadastrado; na primeira conexão ele pede a senha do banco (`POSTGRES_PASSWORD`, padrão `finscan`).
+- **Drizzle Studio:** https://local.drizzle.studio. A página é da Drizzle (precisa de internet), mas os dados vêm do servidor local na porta 4983, que o compose sobe. Use Chrome ou Firefox (Safari e Brave bloqueiam o acesso ao localhost).
+
+Para parar só as ferramentas: `docker compose --profile ferramentas stop pgadmin drizzle-studio`. Sem Docker para o app, o Studio também roda com `pnpm db:studio` dentro de `frontend/`.
 
 ---
 

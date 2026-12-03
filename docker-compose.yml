@@ -1,8 +1,9 @@
 # Sobe o FinScan completo (app Next.js + PostgreSQL) a partir da raiz do repositório:
 #   cp .env.example .env   # opcional; sem ele valem os padrões abaixo
 #   docker compose up --build -d
-# pgAdmin (opcional, só para desenvolvimento): docker compose --profile ferramentas up -d pgadmin
-#   → http://localhost:5050, já com o servidor "FinScan" cadastrado (pede a senha do banco na 1ª vez).
+# Ferramentas para ver o banco (opcionais): docker compose --profile ferramentas up -d
+#   pgAdmin        → http://localhost:5050, já com o servidor "FinScan" cadastrado (pede a senha do banco na 1ª vez).
+#   Drizzle Studio → https://local.drizzle.studio (página da Drizzle que lê o servidor local na porta 4983).
 # Variáveis lidas do .env da raiz (veja .env.example): GEMINI_API_KEY, POSTGRES_PASSWORD e, para
 # e-mail, SMTP_* e URL_PUBLICA.
 services:
@@ -68,6 +69,22 @@ services:
     volumes:
       - ./ferramentas/pgadmin/servers.json:/pgadmin4/servers.json:ro
       - finscan-pgadmin:/var/lib/pgadmin
+
+  # Opcional, mesmo profile: reaproveita a imagem do app (que já tem o drizzle-kit) e só sobe o Studio.
+  drizzle-studio:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    profiles: ["ferramentas"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["pnpm", "exec", "drizzle-kit", "studio", "--host", "0.0.0.0", "--port", "4983"]
+    ports:
+      - "127.0.0.1:4983:4983"
+    environment:
+      DATABASE_URL: postgresql://finscan:${POSTGRES_PASSWORD:-finscan}@db:5432/finscan
 
 volumes:
   finscan-db:

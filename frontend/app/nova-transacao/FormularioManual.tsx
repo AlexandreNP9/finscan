@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { BackIcon, ChevronIcon, CloseIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, formatarBRL, paraCentavos } from '../../lib/moeda';
+import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { useAgora, useHoje } from '../../lib/relogio';
@@ -15,9 +16,7 @@ type ErrosLinha = { descricao?: string; valor?: string };
 const campo = 'w-full min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 const rotulo = 'block text-[13px] font-medium text-texto-2 mb-1.5';
 
-let proximaChave = 1;
-const novaLinha = (): Linha => ({ chave: proximaChave++, descricao: '', valor: '', categoria: '' });
-
+const novaLinha = (chave: number): Linha => ({ chave, descricao: '', valor: '', categoria: '' });
 
 type Props = {
   listaAgentes: string[];
@@ -43,7 +42,10 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
   const [agenteOrigem, setAgenteOrigem] = useState<string | null>(null);
   // null = acompanha o mês da data, até o usuário escolher outro.
   const [mesReferencia, setMesReferencia] = useState<string | null>(null);
-  const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha()]);
+  // Chaves contadas por instância, começando em 1: um contador de módulo continuava de onde a
+  // pré-renderização parou e os ids (descricao-1 × descricao-2) não batiam na hidratação.
+  const proximaChave = useRef(2);
+  const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha(1)]);
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
 
   const [erros, setErros] = useState<Record<number, ErrosLinha>>({});
@@ -85,7 +87,6 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       if (!l.descricao.trim()) e.descricao = 'Descreva o gasto.';
       const centavos = paraCentavos(l.valor);
       if (!l.valor.trim()) e.valor = 'Informe o valor.';
-      else if (centavos === null) e.valor = 'Use o formato 1500,00.';
       else if (centavos === 0) e.valor = 'O valor precisa ser maior que zero.';
       if (e.descricao || e.valor) novos[l.chave] = e;
     }
@@ -246,14 +247,12 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
               <div className="col-span-2 sm:col-span-1 grid grid-cols-2 sm:contents gap-3">
                 <div>
                   <label htmlFor={id('valor')} className={rotulo}>Valor (R$)</label>
-                  <input
+                  <CampoDinheiro
                     id={id('valor')}
-                    inputMode="decimal"
-                    value={l.valor}
-                    onChange={(ev) => alterarLinha(l.chave, { valor: ev.target.value })}
-                    placeholder="0,00"
+                    valor={l.valor}
+                    aoMudar={(v) => alterarLinha(l.chave, { valor: v })}
                     aria-invalid={!!e.valor}
-                    className={`${campo} tabular-nums ${e.valor ? 'border-erro' : ''}`}
+                    className={`${campo} ${e.valor ? 'border-erro' : ''}`}
                   />
                   {e.valor && <p role="alert" className="mt-1.5 text-[13px] text-erro">{e.valor}</p>}
                 </div>
@@ -280,7 +279,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
       </ul>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <Botao variante="discreto" onClick={() => setLinhas((atuais) => [...atuais, novaLinha()])}>
+        <Botao variante="discreto" onClick={() => { const chave = proximaChave.current++; setLinhas((atuais) => [...atuais, novaLinha(chave)]); }}>
           + Adicionar item
         </Botao>
         <p className="text-[15px]">

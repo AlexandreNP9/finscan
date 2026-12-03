@@ -8,6 +8,7 @@ import { ChevronIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, paraCentavos } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
+import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
 import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
@@ -89,7 +90,6 @@ export default function NovaEntrada() {
     if (!descricao.trim()) novos.descricao = 'Descreva a entrada.';
     const centavos = paraCentavos(valor);
     if (!valor.trim()) novos.valor = 'Informe o valor.';
-    else if (centavos === null) novos.valor = 'Use o formato 1500,00.';
     else if (centavos === 0) novos.valor = 'O valor precisa ser maior que zero.';
     if (!data) novos.data = 'Informe a data.';
     setErros(novos);
@@ -167,14 +167,12 @@ export default function NovaEntrada() {
 
           <div>
             <label htmlFor="valor" className={rotulo}>Valor (R$)</label>
-            <input
+            <CampoDinheiro
               id="valor"
-              inputMode="decimal"
-              value={valor}
-              onChange={(e) => { setValor(e.target.value); setErros((x) => ({ ...x, valor: undefined })); }}
-              placeholder="0,00"
+              valor={valor}
+              aoMudar={(v) => { setValor(v); setErros((x) => ({ ...x, valor: undefined })); }}
               aria-invalid={!!erros.valor}
-              className={`${campo} tabular-nums ${erros.valor ? 'border-erro' : ''}`}
+              className={`${campo} ${erros.valor ? 'border-erro' : ''}`}
             />
             {erros.valor && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erros.valor}</p>}
           </div>

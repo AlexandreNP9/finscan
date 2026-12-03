@@ -9,6 +9,7 @@ import Botao, { Spinner } from './Botao';
 import type { SaldoConta } from '../types';
 import { useHoje } from '../lib/relogio';
 import { PedirSeFaltouPermissao } from './PedirPermissao';
+import CampoDinheiro from './CampoDinheiro';
 
 const campo = 'min-h-11 rounded-lg border border-linha-forte bg-superficie px-3 text-[15px] outline-none focus:border-acao';
 
@@ -109,8 +110,9 @@ function AjustarSaldo({ conta, aoCancelar, aoSalvar }: { conta: SaldoConta; aoCa
   const id = (nome: string) => `${nome}-${conta.nome}`;
 
   const salvar = async () => {
-    const centavos = paraCentavosComSinal(valor);
-    if (centavos === null) { setErro('Informe o saldo no formato 1500,00 (use - para negativo).'); return; }
+    // Vazio é zero: o campo já mostra 0,00.
+    const centavos = paraCentavosComSinal(valor || '0');
+    if (centavos === null) { setErro('Saldo inválido.'); return; }
     if (!data) { setErro('Informe a data.'); return; }
     setSalvando(true);
     setErro('');
@@ -134,14 +136,15 @@ function AjustarSaldo({ conta, aoCancelar, aoSalvar }: { conta: SaldoConta; aoCa
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
         <div>
           <label htmlFor={id('saldo')} className="block text-[13px] text-texto-3">Saldo (R$)</label>
-          <input
-            id={id('saldo')}
-            inputMode="decimal"
-            value={valor}
-            onChange={(e) => { setValor(e.target.value); setErro(''); }}
-            placeholder="0,00"
-            className={`${campo} mt-1 w-36 tabular-nums`}
-          />
+          <div className="mt-1">
+            <CampoDinheiro
+              id={id('saldo')}
+              valor={valor}
+              aoMudar={(v) => { setValor(v); setErro(''); }}
+              permitirNegativo
+              className={`${campo} w-36`}
+            />
+          </div>
         </div>
         <div>
           <label htmlFor={id('data')} className="block text-[13px] text-texto-3">No fim do dia</label>

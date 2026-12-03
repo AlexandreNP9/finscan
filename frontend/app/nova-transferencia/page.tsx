@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { ChevronIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, paraCentavos } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
+import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
 import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 import { pecaAoDono } from '../../lib/permissoes';
 import { useAgora, useHoje } from '../../lib/relogio';
@@ -46,6 +46,8 @@ export default function NovaTransferencia() {
 
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [agentesCarregados, setAgentesCarregados] = useState(false);
+  const seletorOrigem = useRef<ControleSeletor>(null);
+  const seletorDestino = useRef<ControleSeletor>(null);
   const [erros, setErros] = useState<Erros>({});
   const [erroSalvar, setErroSalvar] = useState('');
   const [salvando, setSalvando] = useState(false);
@@ -59,7 +61,7 @@ export default function NovaTransferencia() {
         .finally(() => setAgentesCarregados(true));
     };
     carregarAgentes();
-    // "Cadastrar" abre /agentes em outra aba; ao voltar, a lista é recarregada sem perder o formulário.
+    // Se a conta for cadastrada em outra aba (/agentes), a lista é recarregada ao voltar.
     window.addEventListener('focus', carregarAgentes);
     return () => window.removeEventListener('focus', carregarAgentes);
   }, []);
@@ -141,21 +143,30 @@ export default function NovaTransferencia() {
     );
   }
 
-  const seletor = (id: string, valorAtual: string, aoMudar: (v: string) => void, opcoes: string[], erro?: string) => (
+  const seletor = (
+    id: string,
+    ref: RefObject<ControleSeletor | null>,
+    valorAtual: string,
+    aoMudar: (v: string) => void,
+    opcoes: string[],
+    erro?: string,
+  ) => (
     <>
-      <div className="relative">
-        <select
-          id={id}
-          value={valorAtual}
-          onChange={(e) => aoMudar(e.target.value)}
-          aria-invalid={!!erro}
-          className={`${campo} appearance-none pr-9 ${erro ? 'border-erro' : ''}`}
-        >
-          <option value="">Escolher conta…</option>
-          {opcoes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
-        </select>
-        <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-      </div>
+      <SeletorComCriar
+        ref={ref}
+        id={id}
+        valor={valorAtual}
+        aoMudar={aoMudar}
+        opcoes={opcoes}
+        existentes={listaAgentes}
+        opcaoVazia="Escolher conta…"
+        rotuloNova="+ Nova conta…"
+        placeholder="Nome da conta"
+        rota="/api/agentes/nova"
+        aoCriar={(nome) => setListaAgentes((atuais) => [...atuais, nome])}
+        invalido={!!erro}
+        className={`${campo} ${erro ? 'border-erro' : ''}`}
+      />
       {erro && <p role="alert" className="mt-1.5 text-[13px] text-erro">{erro}</p>}
     </>
   );
@@ -171,19 +182,25 @@ export default function NovaTransferencia() {
         {agentesCarregados && listaAgentes.length < 2 && (
           <Aviso tipo="alerta" className="mt-6">
             Cadastre pelo menos duas contas para transferir entre elas.{' '}
-            <a href="/agentes" target="_blank" rel="noopener" className="font-semibold underline underline-offset-2">Cadastrar agora</a>{' '}
-            (abre em outra aba; ao voltar, a lista é atualizada).
+            <button
+              type="button"
+              onClick={() => (origem ? seletorDestino : seletorOrigem).current?.abrirNova()}
+              className="font-semibold underline underline-offset-2"
+            >
+              Cadastrar agora
+            </button>{' '}
+            (ou use “+ Nova conta…” nos campos abaixo).
           </Aviso>
         )}
 
         <div className="mt-8 grid sm:grid-cols-2 gap-x-4 gap-y-5">
           <div>
             <label htmlFor="origem" className={rotulo}>De</label>
-            {seletor('origem', origem, (v) => { setOrigem(v); limparErro('origem'); }, listaAgentes, erros.origem)}
+            {seletor('origem', seletorOrigem, origem, (v) => { setOrigem(v); limparErro('origem'); }, listaAgentes, erros.origem)}
           </div>
           <div>
             <label htmlFor="destino" className={rotulo}>Para</label>
-            {seletor('destino', destino, (v) => { setDestino(v); limparErro('destino'); }, listaAgentes.filter((ag) => ag !== origem), erros.destino)}
+            {seletor('destino', seletorDestino, destino, (v) => { setDestino(v); limparErro('destino'); }, listaAgentes.filter((ag) => ag !== origem), erros.destino)}
           </div>
 
           <div>

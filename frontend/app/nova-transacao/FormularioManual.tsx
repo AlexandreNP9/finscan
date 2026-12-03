@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { BackIcon, ChevronIcon, CloseIcon } from '../../components/icons';
+import { BackIcon, CloseIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { centavosParaBR, formatarBRL, paraCentavos } from '../../lib/moeda';
 import CampoDinheiro from '../../components/CampoDinheiro';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
+import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
+import { ordenarCategorias } from '../../lib/categorias';
 import { useAgora, useHoje } from '../../lib/relogio';
 
 type Linha = { chave: number; descricao: string; valor: string; categoria: string };
@@ -21,6 +23,8 @@ const novaLinha = (chave: number): Linha => ({ chave, descricao: '', valor: '', 
 type Props = {
   listaAgentes: string[];
   agentesCarregados: boolean;
+  /** Conta criada pelo "+ Nova conta…": a página a acrescenta à lista. */
+  aoCriarAgente: (nome: string) => void;
   aoVoltar: () => void;
   aoSalvar: () => void;
 };
@@ -29,7 +33,7 @@ type Props = {
  * Gasto sem nota fiscal (aluguel, contas de consumo, condomínio, doações…): o usuário digita
  * tudo. Itens com categoria escolhida aqui já saem categorizados e não passam pela IA.
  */
-export default function FormularioManual({ listaAgentes, agentesCarregados, aoVoltar, aoSalvar }: Props) {
+export default function FormularioManual({ listaAgentes, agentesCarregados, aoCriarAgente, aoVoltar, aoSalvar }: Props) {
   const [favorecido, setFavorecido] = useState('');
   // Hoje e agora lidos só no navegador (a página /novo-gasto é pré-renderizada). null = acompanha.
   const dataDeHoje = useHoje();
@@ -47,6 +51,7 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
   const proximaChave = useRef(2);
   const [linhas, setLinhas] = useState<Linha[]>(() => [novaLinha(1)]);
   const [listaCategorias, setListaCategorias] = useState<string[]>([]);
+  const seletorAgente = useRef<ControleSeletor>(null);
 
   const [erros, setErros] = useState<Record<number, ErrosLinha>>({});
   const [erroData, setErroData] = useState(false);
@@ -189,22 +194,23 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
 
         <div>
           <label htmlFor="agente-manual" className={rotulo}>Pago com</label>
-          <div className="relative">
-            <select
-              id="agente-manual"
-              value={agenteEscolhido}
-              onChange={(e) => setAgenteOrigem(e.target.value)}
-              className={`${campo} appearance-none pr-9`}
-            >
-              <option value="">Definir depois</option>
-              {listaAgentes.map((ag) => <option key={ag} value={ag}>{ag}</option>)}
-            </select>
-            <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-          </div>
+          <SeletorComCriar
+            ref={seletorAgente}
+            id="agente-manual"
+            valor={agenteEscolhido}
+            aoMudar={setAgenteOrigem}
+            opcoes={listaAgentes}
+            opcaoVazia="Definir depois"
+            rotuloNova="+ Nova conta…"
+            placeholder="Nome da conta"
+            rota="/api/agentes/nova"
+            aoCriar={aoCriarAgente}
+            className={campo}
+          />
           {agentesCarregados && listaAgentes.length === 0 && (
             <p className="mt-1.5 text-[13px] text-texto-3">
               Nenhuma conta cadastrada.{' '}
-              <a href="/agentes" target="_blank" rel="noopener" className="text-acao underline underline-offset-2">Cadastrar</a>
+              <button type="button" onClick={() => seletorAgente.current?.abrirNova()} className="text-acao underline underline-offset-2">Cadastrar</button>
             </p>
           )}
         </div>
@@ -259,18 +265,19 @@ export default function FormularioManual({ listaAgentes, agentesCarregados, aoVo
 
                 <div>
                   <label htmlFor={id('categoria')} className={rotulo}>Categoria</label>
-                  <div className="relative">
-                    <select
-                      id={id('categoria')}
-                      value={l.categoria}
-                      onChange={(ev) => alterarLinha(l.chave, { categoria: ev.target.value })}
-                      className={`${campo} appearance-none pr-9`}
-                    >
-                      <option value="">Categorizar depois</option>
-                      {listaCategorias.map((c) => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                    <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
-                  </div>
+                  <SeletorComCriar
+                    id={id('categoria')}
+                    valor={l.categoria}
+                    aoMudar={(categoria) => alterarLinha(l.chave, { categoria })}
+                    opcoes={listaCategorias}
+                    opcaoVazia="Categorizar depois"
+                    rotuloNova="+ Nova categoria…"
+                    placeholder="Nome da categoria"
+                    rota="/api/categorias/nova"
+                    corpoExtra={{ sugerir: false }}
+                    aoCriar={(nome) => setListaCategorias((atuais) => ordenarCategorias([...atuais, nome]))}
+                    className={campo}
+                  />
                 </div>
               </div>
             </li>

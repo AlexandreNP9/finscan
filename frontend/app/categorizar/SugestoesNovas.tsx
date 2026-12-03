@@ -37,6 +37,8 @@ export function useCriarCategoria() {
       });
       const d = await res.json().catch(() => null);
       if (!res.ok || !d?.sucesso) return d?.erro || 'Não foi possível criar a categoria.';
+      // O servidor devolve a grafia já cadastrada se o nome existia (ignorando acentos/maiúsculas).
+      nome = typeof d.nome === 'string' ? d.nome : nome;
       aoCriar(nome);
       const candidatos: CandidatoRemapeamento[] = d.candidatos ?? [];
       if (candidatos.length > 0) {

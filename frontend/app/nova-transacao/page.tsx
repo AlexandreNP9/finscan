@@ -5,12 +5,13 @@ import { useRouter } from 'next/navigation';
 import { Scanner } from '@yudiel/react-qr-scanner';
 
 import type { Item } from '../../types';
-import { BackIcon, CameraIcon, ChevronIcon } from '../../components/icons';
+import { BackIcon, CameraIcon } from '../../components/icons';
 import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import Botao, { Spinner } from '../../components/Botao';
+import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
 import { OPCOES_REGISTRAR } from '../../components/MenuRegistrar';
 import Link from 'next/link';
 import { nomeDonoNo, podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
@@ -60,6 +61,7 @@ export default function NovaTransacao() {
 
   const [listaAgentes, setListaAgentes] = useState<string[]>([]);
   const [agentesCarregados, setAgentesCarregados] = useState(false);
+  const seletorAgente = useRef<ControleSeletor>(null);
 
   useEffect(() => {
     const carregarAgentes = () => {
@@ -69,8 +71,8 @@ export default function NovaTransacao() {
       }).catch(() => setAgentesCarregados(true));
     };
     carregarAgentes();
-    // O aviso de "nenhuma conta" abre /agentes em outra aba; ao voltar, a lista é
-    // recarregada sem perder a nota já lida nesta tela.
+    // Se a conta for cadastrada em outra aba (/agentes), a lista é recarregada ao voltar,
+    // sem perder a nota já lida nesta tela.
     window.addEventListener('focus', carregarAgentes);
     return () => window.removeEventListener('focus', carregarAgentes);
   }, []);
@@ -297,27 +299,29 @@ export default function NovaTransacao() {
           <div className="mt-8 grid md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] gap-8 md:gap-12 items-start">
             <div>
               <label htmlFor="agente" className="block text-[15px] font-semibold">Pago com</label>
-              <div className="relative mt-2">
-                <select
+              <div className="mt-2">
+                <SeletorComCriar
+                  ref={seletorAgente}
                   id="agente"
-                  value={agenteEscolhido}
-                  onChange={e => setAgenteOrigem(e.target.value)}
-                  aria-describedby="agente-dica"
-                  className={`${campo} appearance-none pr-9`}
-                >
-                  <option value="">Definir depois</option>
-                  {listaAgentes.map(ag => <option key={ag} value={ag}>{ag}</option>)}
-                </select>
-                <ChevronIcon className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-texto-3" />
+                  valor={agenteEscolhido}
+                  aoMudar={setAgenteOrigem}
+                  opcoes={listaAgentes}
+                  opcaoVazia="Definir depois"
+                  rotuloNova="+ Nova conta…"
+                  placeholder="Nome da conta"
+                  rota="/api/agentes/nova"
+                  aoCriar={(nome) => setListaAgentes((atuais) => [...atuais, nome])}
+                  descritoPor="agente-dica"
+                  className={campo}
+                />
               </div>
               <p id="agente-dica" className="mt-1.5 text-[13px] text-texto-3">Não lembra? Salve assim e defina depois pelo histórico.</p>
               {agentesCarregados && listaAgentes.length === 0 && (
                 <Aviso tipo="alerta" className="mt-3">
                   Você ainda não cadastrou nenhuma conta.{' '}
-                  <a href="/agentes" target="_blank" rel="noopener" className="font-semibold underline underline-offset-2">
+                  <button type="button" onClick={() => seletorAgente.current?.abrirNova()} className="font-semibold underline underline-offset-2">
                     Cadastrar agora
-                  </a>{' '}
-                  (abre em outra aba; ao voltar, a lista é atualizada).
+                  </button>
                 </Aviso>
               )}
 

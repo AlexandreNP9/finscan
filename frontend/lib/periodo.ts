@@ -53,6 +53,12 @@ export function periodoDoAtalho(atalho: Exclude<AtalhoIntervalo, 'personalizado'
   return { tipo: 'intervalo', inicio: deslocarDia(referencia, -(dias - 1)), fim: referencia, atalho };
 }
 
+/**
+ * O "mês" dos registros sem data (`mesDaTransacao` = ''): não tem dias, mês anterior nem lugar na
+ * linha do tempo, então não entra em comparação, média por dia, evolução nem calendário.
+ */
+export const semData = (p: Periodo): boolean => p.tipo === 'mes' && p.mes === '';
+
 /** A transação conta neste período? */
 export function noPeriodo(t: { mesReferencia?: string; dataEmissao: string }, p: Periodo): boolean {
   if (p.tipo === 'mes') return mesDaTransacao(t) === p.mes;
@@ -74,6 +80,7 @@ export function rotuloPeriodo(p: Periodo): string {
 
 /** Como o período anterior aparece na comparação: "em outubro" ou "nos 30 dias anteriores". */
 export function rotuloComparacao(p: Periodo): string {
+  if (semData(p)) return '';
   if (p.tipo === 'mes') return `em ${nomeMes(deslocarMes(p.mes, -1)).replace(/ de \d{4}$/, '')}`;
   const dias = diasEntre(p.inicio, p.fim);
   return dias === 1 ? 'no dia anterior' : `nos ${dias} dias anteriores`;
@@ -84,13 +91,54 @@ export function rotuloComparacao(p: Periodo): string {
  * (o mês atual conta até hoje).
  */
 export function diasDecorridos(p: Periodo, referencia = hoje()): number {
+  if (semData(p)) return 0;
   const [inicio, fim] =
     p.tipo === 'mes' ? [`${p.mes}-01`, deslocarDia(`${deslocarMes(p.mes, 1)}-01`, -1)] : [p.inicio, p.fim];
   const ate = fim < referencia ? fim : referencia;
   return ate < inicio ? 0 : diasEntre(inicio, ate);
 }
 
-/** Mês em que termina o período (para posicionar a evolução mensal). */
+/** Mês em que termina o período (para posicionar a evolução mensal); sem data, o mês atual. */
 export function mesFinal(p: Periodo): string {
+  if (semData(p)) return hoje().slice(0, 7);
   return p.tipo === 'mes' ? p.mes : p.fim.slice(0, 7);
+}
+
+// ---------- Período na URL (/analises) ----------
+
+const RE_MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+/**
+ * "AAAA-MM-DD" que existe e com ano a partir de 1900 (o campo de data passa por "0002-…" enquanto o
+ * ano é digitado, e o `Date.UTC` trataria anos 0–99 como 1900–1999).
+ */
+export const dataValida = (s: string | null): s is string =>
+  !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= '1900' && deslocarDia(s, 0) === s;
+
+/**
+ * Período → query string: "mes=2026-12", "periodo=30d" ou "de=2026-11-01&ate=2026-11-15". Os atalhos
+ * vão pelo nome, para "últimos 30 dias" continuar relativo a hoje quando a página é recarregada.
+ */
+export function consultaDoPeriodo(p: Periodo): string {
+  const q = new URLSearchParams();
+  if (p.tipo === 'mes') q.set('mes', p.mes);
+  else if (p.atalho !== 'personalizado') q.set('periodo', p.atalho);
+  else {
+    q.set('de', p.inicio);
+    q.set('ate', p.fim);
+  }
+  return q.toString();
+}
+
+/** O contrário de `consultaDoPeriodo`; null se a URL não traz um período válido. */
+export function periodoDaConsulta(q: { get(nome: string): string | null }): Periodo | null {
+  const mes = q.get('mes');
+  // "mes=" vazio é a opção dos registros sem data (mês '').
+  if (mes !== null) return mes === '' || RE_MES.test(mes) ? { tipo: 'mes', mes } : null;
+  const atalho = ATALHOS.find((a) => a.id === q.get('periodo'));
+  if (atalho) return periodoDoAtalho(atalho.id);
+  let inicio = q.get('de');
+  let fim = q.get('ate');
+  if (!dataValida(inicio) || !dataValida(fim)) return null;
+  if (inicio > fim) [inicio, fim] = [fim, inicio];
+  return { tipo: 'intervalo', inicio, fim, atalho: 'personalizado' };
 }

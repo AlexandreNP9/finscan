@@ -1,7 +1,8 @@
 "use client";
 
 import { deslocarMes, nomeMes } from '../../lib/moeda';
-import { ATALHOS, deslocarDia, hoje, periodoDoAtalho, rotuloPeriodo, type Periodo } from '../../lib/periodo';
+import { useState } from 'react';
+import { ATALHOS, dataValida, deslocarDia, hoje, periodoDoAtalho, rotuloPeriodo, semData, type Periodo } from '../../lib/periodo';
 import { ChevronIcon } from '../icons';
 
 type Props = {
@@ -28,7 +29,9 @@ export default function SeletorPeriodo({ periodo, meses, aoMudar }: Props) {
   const escolher = (valor: string) => {
     if (valor.startsWith('mes:')) return aoMudar({ tipo: 'mes', mes: valor.slice(4) });
     if (valor.startsWith('atalho:')) return aoMudar(periodoDoAtalho(valor.slice(7) as (typeof ATALHOS)[number]['id']));
-    // Personalizado parte do período atual, para o usuário só ajustar as pontas.
+    // Personalizado parte do período atual, para o usuário só ajustar as pontas (sem data: dos
+    // últimos 30 dias).
+    if (semData(periodo)) return aoMudar({ tipo: 'intervalo', inicio: deslocarDia(hoje(), -29), fim: hoje(), atalho: 'personalizado' });
     const [inicio, fim] =
       periodo.tipo === 'mes'
         ? [`${periodo.mes}-01`, deslocarDia(`${deslocarMes(periodo.mes, 1)}-01`, -1)]
@@ -36,14 +39,6 @@ export default function SeletorPeriodo({ periodo, meses, aoMudar }: Props) {
     aoMudar({ tipo: 'intervalo', inicio, fim, atalho: 'personalizado' });
   };
 
-  const mudarData = (campo: 'inicio' | 'fim', valor: string) => {
-    if (periodo.tipo !== 'intervalo' || !valor) return;
-    let inicio = campo === 'inicio' ? valor : periodo.inicio;
-    let fim = campo === 'fim' ? valor : periodo.fim;
-    // Pontas invertidas: troca em vez de mostrar um período vazio.
-    if (inicio > fim) [inicio, fim] = [fim, inicio];
-    aoMudar({ tipo: 'intervalo', inicio, fim, atalho: 'personalizado' });
-  };
 
   return (
     <div>
@@ -76,20 +71,48 @@ export default function SeletorPeriodo({ periodo, meses, aoMudar }: Props) {
       </div>
 
       {periodo.tipo === 'intervalo' && periodo.atalho === 'personalizado' && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[14px] text-texto-2">
-          <label className="flex items-center gap-2">
-            De
-            <input type="date" value={periodo.inicio} max={hoje()} onChange={(e) => mudarData('inicio', e.target.value)} className={classeData} />
-          </label>
-          <label className="flex items-center gap-2">
-            até
-            <input type="date" value={periodo.fim} onChange={(e) => mudarData('fim', e.target.value)} className={classeData} />
-          </label>
-        </div>
+        <CamposIntervalo inicio={periodo.inicio} fim={periodo.fim} aoMudar={aoMudar} />
       )}
       {periodo.tipo === 'intervalo' && (
         <p className="mt-1 text-[13px] text-texto-3">Pela data da compra; o mês de referência vale só na visão por mês.</p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Campos "De … até …". Guardam o que está sendo digitado e só avisam a página com uma data completa
+ * e plausível: o período vive na URL, e o Chrome dispara a mudança a cada dígito do ano ("0002-11-01"),
+ * o que faria a página voltar ao mês padrão no meio da digitação.
+ */
+function CamposIntervalo({ inicio, fim, aoMudar }: { inicio: string; fim: string; aoMudar: (p: Periodo) => void }) {
+  const [rascunho, setRascunho] = useState({ inicio, fim });
+  // O período mudou por fora (URL, atalho): o rascunho acompanha.
+  const [anterior, setAnterior] = useState({ inicio, fim });
+  if (anterior.inicio !== inicio || anterior.fim !== fim) {
+    setAnterior({ inicio, fim });
+    setRascunho({ inicio, fim });
+  }
+
+  const mudar = (campo: 'inicio' | 'fim', valor: string) => {
+    const novo = { ...rascunho, [campo]: valor };
+    setRascunho(novo);
+    if (!dataValida(novo.inicio) || !dataValida(novo.fim)) return;
+    // Pontas invertidas: troca em vez de mostrar um período vazio.
+    const [de, ate] = novo.inicio > novo.fim ? [novo.fim, novo.inicio] : [novo.inicio, novo.fim];
+    aoMudar({ tipo: 'intervalo', inicio: de, fim: ate, atalho: 'personalizado' });
+  };
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[14px] text-texto-2">
+      <label className="flex items-center gap-2">
+        De
+        <input type="date" value={rascunho.inicio} max={hoje()} onChange={(e) => mudar('inicio', e.target.value)} className={classeData} />
+      </label>
+      <label className="flex items-center gap-2">
+        até
+        <input type="date" value={rascunho.fim} onChange={(e) => mudar('fim', e.target.value)} className={classeData} />
+      </label>
     </div>
   );
 }

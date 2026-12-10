@@ -7,6 +7,7 @@ import type { Privilegios } from './grupos';
 import { CATEGORIAS_ENTRADA_PADRAO, CATEGORIAS_PADRAO } from './categorias-padrao';
 import { mensagemSemPermissao, PRIVILEGIO_DA_PERMISSAO, type Permissao } from '../permissoes';
 import { mesmoNome } from '../categorias';
+import { centavosDe, ratearDesconto } from '../desconto';
 import type { Item, SaldoConta, Transacao } from '../../types';
 
 /** Conta de destino de uma transferência (segundo join em `agentes`). */
@@ -274,6 +275,7 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
       un: i.un,
       vlUnit: numericParaBr(i.vlUnit, 2),
       vlTotal: numericParaBr(i.vlTotal, 2),
+      desconto: numericParaBr(i.desconto, 2),
       categoria: i.categoria ?? '',
     });
     itensPorTransacao.set(i.transacaoId, lista);
@@ -318,7 +320,15 @@ export async function criarTransacao(payload: unknown, escopo: Escopo): Promise<
       .returning({ id: transacoes.id });
     const categoriaIds = await resolverCategorias(tx, itensEntrada, escopo);
     if (itensEntrada.length > 0) {
-      await tx.insert(itens).values(itensEntrada.map((i, ordem) => lerItem(i, ordem, id, categoriaIds)));
+      const linhas = itensEntrada.map((i, ordem) => lerItem(i, ordem, id, categoriaIds));
+      // Cliente que só mandou o desconto da nota (sem o de cada item): rateia aqui.
+      const descontoNota = centavosDe(numericParaBr(cabecalho.desconto, 2));
+      if (descontoNota > 0 && !itensEntrada.some((i) => 'desconto' in i)) {
+        const partes = ratearDesconto(linhas.map((l) => centavosDe(numericParaBr(l.vlTotal, 2))), descontoNota);
+        linhas.forEach((l, k) => { l.desconto = centavosParaNumeric(partes[k]); });
+      }
+      await tx.insert(itens).values(linhas.map((l) => ({ ...l, desconto: l.desconto ?? '0' })));
+      await recalcularDesconto(tx, id);
     }
     return id;
   });
@@ -365,18 +375,20 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
     const mantidos = new Set<number>();
 
     for (const [ordem, entrada] of itensEntrada.entries()) {
-      const valores = lerItem(entrada, ordem, transacaoId, categoriaIds);
+      // Item sem `desconto` no payload (cliente que não conhece o campo) mantém o gravado.
+      const { desconto, ...valores } = lerItem(entrada, ordem, transacaoId, categoriaIds);
       const idEntrada = entrada.id;
       if (typeof idEntrada === 'number' && existentes.has(idEntrada)) {
-        await tx.update(itens).set(valores).where(eq(itens.id, idEntrada));
+        await tx.update(itens).set(desconto === undefined ? valores : { ...valores, desconto }).where(eq(itens.id, idEntrada));
         mantidos.add(idEntrada);
       } else {
-        await tx.insert(itens).values(valores);
+        await tx.insert(itens).values({ ...valores, desconto: desconto ?? '0' });
       }
     }
 
     const remover = [...existentes].filter((id) => !mantidos.has(id));
     if (remover.length > 0) await tx.delete(itens).where(inArray(itens.id, remover));
+    if (existente.tipo === 'saida' && itensEntrada.length > 0) await recalcularDesconto(tx, transacaoId);
     return true;
   });
 }
@@ -931,8 +943,35 @@ async function resolverCategorias(tx: Tx, itensEntrada: Objeto[], escopo: Escopo
   return mapa;
 }
 
+/**
+ * O desconto da compra com itens é sempre a soma dos descontos dos itens (#152): o do cabeçalho
+ * enviado pelo cliente só vale para saída sem itens.
+ */
+async function recalcularDesconto(tx: Tx, transacaoId: number): Promise<void> {
+  await tx
+    .update(transacoes)
+    .set({ desconto: sql`(select coalesce(sum(${itens.desconto}), 0) from ${itens} where ${itens.transacaoId} = ${transacaoId})` })
+    .where(eq(transacoes.id, transacaoId));
+}
+
+/** 12345 → "123.45" (centavos → numeric do Postgres). */
+const centavosParaNumeric = (c: number) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+
+/** Desconto do item: ausente = undefined (mantém/zero); precisa ficar entre 0 e o valor do item. */
+function lerDescontoItem(i: Objeto, vlTotal: string): string | undefined {
+  if (!('desconto' in i)) return undefined;
+  const desconto = brParaNumeric(i.desconto, 'desconto') ?? '0';
+  const c = centavosDe(numericParaBr(desconto, 2));
+  if (c < 0) throw new ErroValidacao('O desconto do item não pode ser negativo.');
+  if (c > centavosDe(numericParaBr(vlTotal, 2))) {
+    throw new ErroValidacao(`O desconto de "${texto(i.descricao)}" é maior que o valor do item.`);
+  }
+  return desconto;
+}
+
 function lerItem(i: Objeto, ordem: number, transacaoId: number, categoriaIds: Map<string, number>) {
   const nomeCategoria = texto(i.categoria);
+  const vlTotal = brParaNumeric(i.vlTotal, 'vlTotal') ?? '0';
   return {
     transacaoId,
     ordem,
@@ -941,7 +980,8 @@ function lerItem(i: Objeto, ordem: number, transacaoId: number, categoriaIds: Ma
     qtd: brParaNumeric(i.qtd, 'qtd') ?? '1',
     un: texto(i.un) || 'UN',
     vlUnit: brParaNumeric(i.vlUnit, 'vlUnit') ?? '0',
-    vlTotal: brParaNumeric(i.vlTotal, 'vlTotal') ?? '0',
+    vlTotal,
+    desconto: lerDescontoItem(i, vlTotal),
     categoriaId: nomeCategoria ? categoriaIds.get(nomeCategoria)! : null,
   };
 }

@@ -78,6 +78,13 @@
       "when": 1796001513471,
       "tag": "0010_pedidos_permissao",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796871676384,
+      "tag": "0011_descontos_itens",
+      "breakpoints": true
     }
   ]
 }

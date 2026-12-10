@@ -1,8 +1,10 @@
 // Cálculos do dashboard sobre as compras de um período (já filtradas). Funções puras: recebem as
 // transações como vêm da API (valores em string BR) e devolvem números para exibição. Todas,
-// menos `resumirEntradas`, esperam só saídas (o dashboard separa as entradas antes).
+// menos `resumirEntradas`, esperam só saídas (o dashboard separa as entradas antes). Por item, o
+// valor é sempre o líquido (`valorLiquido`: bruto − desconto do item, #152), para fechar com o total pago.
 
 import { paraNumero } from './moeda';
+import { valorLiquido } from './desconto';
 import type { Transacao } from '../types';
 
 export const SEM_FONTE = 'Sem conta';
@@ -45,8 +47,8 @@ export function resumir(transacoes: Transacao[]): Resumo {
     est.compras++;
     porEstabelecimento.set(nomeEst, est);
     for (const item of t.items ?? []) {
-      if (item.categoria) somar(porCategoria, item.categoria, paraNumero(item.vlTotal));
-      else semCategoria += paraNumero(item.vlTotal);
+      if (item.categoria) somar(porCategoria, item.categoria, valorLiquido(item));
+      else semCategoria += valorLiquido(item);
     }
   }
 
@@ -123,8 +125,10 @@ export function agruparProdutos(transacoes: Transacao[]): Produto[] {
       const un = (item.un || '').trim().toUpperCase();
       const chave = `${chaveDescricao(descricao)}|${un}`;
       const qtd = paraNumero(item.qtd);
-      const total = paraNumero(item.vlTotal);
-      const unitario = paraNumero(item.vlUnit) || (qtd > 0 ? total / qtd : 0);
+      const total = valorLiquido(item);
+      // Preço pago por unidade: com desconto no item, o líquido dividido pela quantidade.
+      const temDesconto = paraNumero(item.desconto) > 0;
+      const unitario = (!temDesconto && paraNumero(item.vlUnit)) || (qtd > 0 ? total / qtd : 0);
 
       let p = porChave.get(chave);
       if (!p) {

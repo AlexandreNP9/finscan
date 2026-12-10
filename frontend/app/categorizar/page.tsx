@@ -5,6 +5,7 @@ import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
+import { ValorItem } from '../../components/Descontos';
 import Botao, { LinkBotao, Spinner } from '../../components/Botao';
 import { BackIcon, ChevronIcon, CloseIcon, SparkleIcon } from '../../components/icons';
 import { mesmoNome, ordenarCategorias } from '../../lib/categorias';
@@ -285,7 +286,7 @@ export default function CategorizarProdutos() {
               return (
                 <li key={item.id} className="py-3 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_7rem_16rem] gap-x-4 gap-y-2 items-center">
                   <span className="text-[15px] min-w-0">{item.descricao}</span>
-                  <span className="valor text-[15px]">{formatarBRL(item.vlTotal)}</span>
+                  <span className="valor text-[15px]"><ValorItem item={item} /></span>
                   {novaPara === item.id ? (
                     <form
                       className="col-span-2 md:col-span-1"

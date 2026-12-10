@@ -129,6 +129,7 @@ export const transacoes = pgTable('transacoes', {
   chaveAcesso: text('chave_acesso'),
   estabelecimento: text('estabelecimento').notNull().default(''),
   valorTotal: numeric('valor_total', { precision: 12, scale: 2 }).notNull().default('0'),
+  // Soma dos descontos dos itens (saída com itens); `valor_total` é o valor pago, já com desconto.
   desconto: numeric('desconto', { precision: 12, scale: 2 }).notNull().default('0'),
   dataEmissao: date('data_emissao', { mode: 'string' }),
   horaEmissao: time('hora_emissao'),
@@ -163,7 +164,11 @@ export const itens = pgTable(
     qtd: numeric('qtd', { precision: 15, scale: 4 }).notNull().default('1'),
     un: text('un').notNull().default('UN'),
     vlUnit: numeric('vl_unit', { precision: 21, scale: 10 }).notNull().default('0'),
+    // Valor bruto do item (como na nota); o que conta nas análises é `vl_total − desconto`.
     vlTotal: numeric('vl_total', { precision: 12, scale: 2 }).notNull().default('0'),
+    // Parte do desconto da nota que cabe a este item (0 ≤ desconto ≤ vl_total). A soma dos itens é
+    // `transacoes.desconto` (o repositório recalcula). A SEFAZ só traz o total: ele é rateado (#152).
+    desconto: numeric('desconto', { precision: 12, scale: 2 }).notNull().default('0'),
     // null = item ainda não categorizado (aparece em /categorizar).
     // Remover uma categoria da lista devolve seus itens para "não categorizado".
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),

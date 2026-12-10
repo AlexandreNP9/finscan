@@ -5,7 +5,10 @@ export interface Item {
   qtd: string
   un: string
   vlUnit: string
+  /** Valor bruto do item, como na nota. Nas análises use `valorLiquido()` (lib/desconto.ts). */
   vlTotal: string
+  /** Parte do desconto da nota que cabe ao item ('0,00' = nenhum). */
+  desconto: string
   categoria: string
 }
 
@@ -19,7 +22,9 @@ export interface Transacao {
   /** Só em entradas: nome da categoria de entrada ('' = sem categoria). */
   categoriaEntrada: string
   chaveAcesso: string
+  /** Valor pago (já com desconto). */
   valorTotal: string
+  /** Desconto da compra: na saída com itens, a soma dos descontos dos itens. */
   desconto: string
   /** Na saída, o estabelecimento; na entrada, a descrição (ex.: "Salário da empresa X"). */
   estabelecimento: string

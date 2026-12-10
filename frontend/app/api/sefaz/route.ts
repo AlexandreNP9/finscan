@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import * as cheerio from 'cheerio';
 import type { Item } from '../../../types';
 import { bloquearSemLogin } from '../../../lib/api';
+import { distribuirDescontoDaNota } from '../../../lib/desconto';
 
 export async function POST(request: Request) {
   const semLogin = await bloquearSemLogin();
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
     const $ = cheerio.load(html);
 
     // --- 1. EXTRAÇÃO DOS ITENS ---
-    const itens: Item[] = [];
+    const itens: Omit<Item, 'desconto'>[] = [];
     $('#tabResult tr').each((i, elemento) => {
       const descricao = $(elemento).find('.txtTit2').text().trim();
       const codigo = $(elemento).find('.RCod').text().replace(/\D/g, '').trim();
@@ -49,14 +50,16 @@ export async function POST(request: Request) {
       }
     });
 
-    // Desconto (Procura na lista de totais a label exata)
-    let desconto = '0,00';
+    // Desconto (procura na lista de totais a label exata). Mesma regra em /api/sefaz-html.
+    let descontoInformado = '0,00';
     $('#linhaTotal').each((i, el) => {
       const label = $(el).find('label').text().trim();
       if (label.includes('Descontos R$:')) {
-        desconto = $(el).find('.totalNumb').text().trim();
+        descontoInformado = $(el).find('.totalNumb').text().trim();
       }
     });
+    // A página só traz o desconto total: ele é rateado entre os itens (que vêm sem desconto).
+    const { itens: itensComDesconto, desconto } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado);
 
     // Data e Hora da Emissão (Busca na lista de informações gerais via Regex)
     let emissao = '';
@@ -69,7 +72,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       sucesso: true,
-      itens,
+      itens: itensComDesconto,
       valorTotalNota,
       estabelecimento,
       endereco,

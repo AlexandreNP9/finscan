@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { buscarApi } from '../lib/cliente';
 import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, paraNumero } from '../lib/moeda';
+import { valorLiquido } from '../lib/desconto';
 import { diasDecorridos, mesFinal, noPeriodo, periodoAnterior, rotuloComparacao, rotuloPeriodo, type Periodo } from '../lib/periodo';
 import {
   agruparProdutos,
@@ -154,7 +155,7 @@ export default function Dashboard() {
       .flatMap((t) =>
         (t.items ?? [])
           .filter((i) => i.categoria === categoriaDetalhe)
-          .map((i) => ({ chave: `${t.id}-${i.id}`, descricao: i.descricao, valor: paraNumero(i.vlTotal), data: t.dataEmissao, estabelecimento: t.estabelecimento })),
+          .map((i) => ({ chave: `${t.id}-${i.id}`, descricao: i.descricao, valor: valorLiquido(i), data: t.dataEmissao, estabelecimento: t.estabelecimento })),
       )
       .sort((a, b) => b.valor - a.valor);
   }, [doPeriodo, categoriaDetalhe]);

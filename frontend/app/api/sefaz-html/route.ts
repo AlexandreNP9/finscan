@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import * as cheerio from 'cheerio';
 import type { Item } from '../../../types';
 import { bloquearSemLogin } from '../../../lib/api';
+import { distribuirDescontoDaNota } from '../../../lib/desconto';
 
 export async function POST(request: Request) {
   const semLogin = await bloquearSemLogin();
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     const chave = $('.chave').text().replace(/\D/g, '');
 
     // Extrai os Itens
-    const itens: Item[] = [];
+    const itens: Omit<Item, 'desconto'>[] = [];
     $('#tabResult tr').each((index, element) => {
       const descricao = $(element).find('.txtTit').first().text().trim();
       if (!descricao || descricao.includes('Vl. Total')) return; // Pula cabeçalhos ou linhas vazias
@@ -56,7 +57,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ sucesso: false, erro: 'Nenhum item encontrado no HTML.' });
     }
 
-    return NextResponse.json({ sucesso: true, estabelecimento, valorTotalNota, emissao, chave, itens });
+    // Desconto: mesma regra de /api/sefaz (rótulo "Descontos R$:" na lista de totais), rateado entre os itens.
+    let descontoInformado = '0,00';
+    $('#linhaTotal').each((i, el) => {
+      if ($(el).find('label').text().includes('Descontos R$:')) descontoInformado = $(el).find('.totalNumb').text().trim();
+    });
+    const { itens: itensComDesconto, desconto } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado);
+
+    return NextResponse.json({ sucesso: true, estabelecimento, valorTotalNota, desconto, emissao, chave, itens: itensComDesconto });
     
   } catch (error) {
     console.error('Erro ao processar o HTML da SEFAZ:', error);

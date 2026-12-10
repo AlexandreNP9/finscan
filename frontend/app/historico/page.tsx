@@ -15,6 +15,8 @@ import { useHoje } from '../../lib/relogio';
 import { formatarSaldo } from '../../components/SaldosContas';
 import LinhaSaldo from '../../components/painel/LinhaSaldo';
 import { PedirSeFaltouPermissao } from '../../components/PedirPermissao';
+import { EditorDescontos, ValorItem } from '../../components/Descontos';
+import { centavosDe } from '../../lib/desconto';
 
 /** `liquido`: no extrato de uma conta, quanto ela ganhou (+) ou perdeu (−) no mês. */
 type Grupo = { mes: string; saidas: number; entradas: number; liquido: number; transacoes: Transacao[] };
@@ -694,10 +696,21 @@ function TabelaItens({
     categoria && setEscolhidas(Object.fromEntries(itens.map((i) => [i.id, categoria])));
   const descartar = () => { setEscolhidas(originais()); setErro(''); };
 
-  const salvar = async () => {
+  const [ajustandoDescontos, setAjustandoDescontos] = useState(false);
+  const temDesconto = centavosDe(transacao.desconto) > 0;
+
+  const salvar = async (descontos?: string[]) => {
     setSalvando(true);
     setErro('');
-    const atualizada = { ...transacao, items: itens.map((i) => ({ ...i, categoria: escolhidas[i.id] ?? i.categoria })) };
+    const atualizada = {
+      ...transacao,
+      items: itens.map((i, k) => ({
+        ...i,
+        // Descontos só se ajustam sem categorias pendentes (o botão some), então as escolhas valem nos dois casos.
+        categoria: escolhidas[i.id] ?? i.categoria,
+        desconto: descontos ? descontos[k] : i.desconto,
+      })),
+    };
     try {
       // O PUT substitui a transação inteira (itens ausentes seriam apagados), então vai tudo.
       const res = await buscarApi('/api/transacoes', {
@@ -707,6 +720,7 @@ function TabelaItens({
       });
       if (res.ok) {
         aoSalvar(atualizada);
+        if (descontos) setAjustandoDescontos(false);
       } else {
         const data = await res.json().catch(() => null);
         setErro(data?.erro || 'Não foi possível salvar.');
@@ -781,15 +795,45 @@ function TabelaItens({
                 <td className="py-2 pr-3 hidden sm:table-cell text-texto-2 sm:min-w-44">
                   {podeEditar ? seletor(item) : item.categoria || <span className="text-alerta">Sem categoria</span>}
                 </td>
-                <td className="py-2 valor align-top">{formatarBRL(item.vlTotal)}</td>
+                <td className="py-2 valor align-top"><ValorItem item={item} /></td>
               </tr>
             ))}
           </tbody>
+          {temDesconto && (
+            <tfoot>
+              <tr className="border-t border-linha-forte text-sucesso">
+                <td className="py-2 pr-3">Desconto</td>
+                <td className="hidden sm:table-cell"></td>
+                <td className="py-2 valor">− {formatarBRL(transacao.desconto)}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
+      {temDesconto && editavel && !ajustandoDescontos && !alterou && (
+        <button
+          type="button"
+          onClick={() => { setAjustandoDescontos(true); setErro(''); }}
+          className="mt-2 min-h-9 text-[13px] font-semibold text-acao underline underline-offset-2"
+        >
+          Ajustar desconto por item
+        </button>
+      )}
+      {ajustandoDescontos && (
+        <div className="mt-2">
+          <EditorDescontos
+            itens={itens}
+            desconto={transacao.desconto}
+            aoConfirmar={(descontos) => salvar(descontos)}
+            aoCancelar={() => { setAjustandoDescontos(false); setErro(''); }}
+            salvando={salvando}
+            rotuloConfirmar="Salvar descontos"
+          />
+        </div>
+      )}
       {alterou && (
         <div className="mt-2 flex flex-wrap gap-2">
-          <Botao onClick={salvar} disabled={salvando}>
+          <Botao onClick={() => salvar()} disabled={salvando}>
             {salvando ? <><Spinner /> Salvando…</> : 'Salvar categorias'}
           </Botao>
           <Botao variante="secundario" onClick={descartar} disabled={salvando}>

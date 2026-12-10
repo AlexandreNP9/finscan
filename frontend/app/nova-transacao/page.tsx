@@ -10,6 +10,8 @@ import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
+import { EditorDescontos, ValorItem } from '../../components/Descontos';
+import { centavosDe } from '../../lib/desconto';
 import Botao, { Spinner } from '../../components/Botao';
 import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
 import { OPCOES_REGISTRAR } from '../../components/MenuRegistrar';
@@ -24,6 +26,8 @@ type DadosExtraidos = {
   chave?: string;
   itens: Item[];
   valorTotalNota: string;
+  /** Desconto total da nota, já rateado entre os itens. */
+  desconto?: string;
   estabelecimento: string;
   emissao?: string;
 };
@@ -50,7 +54,8 @@ export default function NovaTransacao() {
   const [items, setItems] = useState<Item[]>([]);
   const [chaveAcesso, setChaveAcesso] = useState('');
   const [valorTotal, setValorTotal] = useState('');
-  const [desconto] = useState('0,00');
+  const [desconto, setDesconto] = useState('0,00');
+  const [ajustandoDescontos, setAjustandoDescontos] = useState(false);
   const [estabelecimentoNota, setEstabelecimentoNota] = useState('');
   const [dataEmissao, setDataEmissao] = useState('');
   const [horaEmissao, setHoraEmissao] = useState('');
@@ -80,6 +85,8 @@ export default function NovaTransacao() {
   // Com uma única conta, ela já vem selecionada (até o usuário escolher outra coisa).
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
   const mesEscolhido = mesReferencia || dataEmissao.substring(0, 7);
+  const temDesconto = centavosDe(desconto) > 0;
+  const somaItens = items.reduce((s, i) => s + centavosDe(i.vlTotal), 0);
 
   const falhaCaptura = (mensagem: string) => {
     setErroCaptura(mensagem);
@@ -121,6 +128,8 @@ export default function NovaTransacao() {
     if (data.chave) setChaveAcesso(data.chave);
     setItems(data.itens);
     setValorTotal(data.valorTotalNota);
+    setDesconto(data.desconto || '0,00');
+    setAjustandoDescontos(false);
     setEstabelecimentoNota(data.estabelecimento);
     if (data.emissao) {
       const [dataPart, horaPart] = data.emissao.split(' ');
@@ -146,6 +155,8 @@ export default function NovaTransacao() {
     setItems([]);
     setChaveAcesso('');
     setValorTotal('');
+    setDesconto('0,00');
+    setAjustandoDescontos(false);
     setEstabelecimentoNota('');
     setDataEmissao('');
     setHoraEmissao('');
@@ -356,11 +367,25 @@ export default function NovaTransacao() {
                         <span className="block sm:hidden text-[13px] text-texto-3 tabular-nums">{item.qtd} {item.un} × {formatarBRL(item.vlUnit)}</span>
                       </td>
                       <td className="py-2.5 pr-3 valor text-texto-3 hidden sm:table-cell">{item.qtd} {item.un} × {formatarBRL(item.vlUnit)}</td>
-                      <td className="py-2.5 valor align-top">{formatarBRL(item.vlTotal)}</td>
+                      <td className="py-2.5 valor align-top"><ValorItem item={item} /></td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
+                  {temDesconto && (
+                    <>
+                      <tr className="border-t border-linha-forte text-texto-2">
+                        <td className="pt-2.5">Soma dos itens</td>
+                        <td className="hidden sm:table-cell"></td>
+                        <td className="pt-2.5 valor">{formatarBRL(somaItens / 100)}</td>
+                      </tr>
+                      <tr className="text-sucesso">
+                        <td className="py-1">Desconto</td>
+                        <td className="hidden sm:table-cell"></td>
+                        <td className="py-1 valor">− {formatarBRL(desconto)}</td>
+                      </tr>
+                    </>
+                  )}
                   <tr className="border-t border-linha-forte font-semibold">
                     <td className="py-2.5" colSpan={1}>Total</td>
                     <td className="hidden sm:table-cell"></td>
@@ -368,6 +393,27 @@ export default function NovaTransacao() {
                   </tr>
                 </tfoot>
               </table>
+              {temDesconto && !ajustandoDescontos && (
+                <p className="mt-2 text-[13px] text-texto-3">
+                  O desconto foi dividido entre os itens, proporcional ao valor.{' '}
+                  <button type="button" onClick={() => setAjustandoDescontos(true)} className="font-semibold text-acao underline underline-offset-2">
+                    Ajustar por item
+                  </button>
+                </p>
+              )}
+              {ajustandoDescontos && (
+                <div className="mt-3">
+                  <EditorDescontos
+                    itens={items}
+                    desconto={desconto}
+                    aoConfirmar={(descontos) => {
+                      setItems((atuais) => atuais.map((item, k) => ({ ...item, desconto: descontos[k] })));
+                      setAjustandoDescontos(false);
+                    }}
+                    aoCancelar={() => setAjustandoDescontos(false)}
+                  />
+                </div>
+              )}
             </div>
           </div>
 

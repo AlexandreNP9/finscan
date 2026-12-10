@@ -5,7 +5,7 @@ import { buscarApi } from '../../lib/cliente';
 import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
-import { ValorItem } from '../../components/Descontos';
+import { SeloAcrescimo, ValorItem } from '../../components/Descontos';
 import Botao, { LinkBotao, Spinner } from '../../components/Botao';
 import { BackIcon, ChevronIcon, CloseIcon, SparkleIcon } from '../../components/icons';
 import { mesmoNome, ordenarCategorias } from '../../lib/categorias';
@@ -98,7 +98,11 @@ export default function CategorizarProdutos() {
     const t2 = setTimeout(() => setMensagemIA('Escolhendo as categorias…'), 7000);
 
     try {
-      const itensSimplificados = transacaoAtiva.items.map((i: Item) => ({ id: i.id, descricao: i.descricao }));
+      // O item de acréscimo (#153) só diz "Acréscimos da nota": o estabelecimento ajuda a IA a classificá-lo.
+      const itensSimplificados = transacaoAtiva.items.map((i: Item) => ({
+        id: i.id,
+        descricao: i.acrescimo ? `${i.descricao} (taxa/acréscimo cobrado por ${transacaoAtiva.estabelecimento || 'estabelecimento'})` : i.descricao,
+      }));
 
       const res = await buscarApi('/api/categorizar', {
         method: 'POST',
@@ -285,7 +289,7 @@ export default function CategorizarProdutos() {
               const pendente = item.categoria === '';
               return (
                 <li key={item.id} className="py-3 grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_7rem_16rem] gap-x-4 gap-y-2 items-center">
-                  <span className="text-[15px] min-w-0">{item.descricao}</span>
+                  <span className="text-[15px] min-w-0">{item.descricao}{item.acrescimo && <SeloAcrescimo />}</span>
                   <span className="valor text-[15px]"><ValorItem item={item} /></span>
                   {novaPara === item.id ? (
                     <form

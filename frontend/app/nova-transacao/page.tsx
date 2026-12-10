@@ -11,7 +11,7 @@ import { formatarBRL, formatarData } from '../../lib/moeda';
 import Estrutura from '../../components/Estrutura';
 import Aviso from '../../components/Aviso';
 import { EditorDescontos, ValorItem } from '../../components/Descontos';
-import { centavosDe } from '../../lib/desconto';
+import { centavosDe, DESCRICAO_ACRESCIMO } from '../../lib/desconto';
 import Botao, { Spinner } from '../../components/Botao';
 import SeletorComCriar, { type ControleSeletor } from '../../components/SeletorComCriar';
 import { OPCOES_REGISTRAR } from '../../components/MenuRegistrar';
@@ -28,6 +28,8 @@ type DadosExtraidos = {
   valorTotalNota: string;
   /** Desconto total da nota, já rateado entre os itens. */
   desconto?: string;
+  /** Acréscimo da nota (taxa de serviço, frete…), já em `itens` como item de acréscimo (#153). */
+  acrescimo?: string;
   estabelecimento: string;
   emissao?: string;
 };
@@ -86,7 +88,11 @@ export default function NovaTransacao() {
   const agenteEscolhido = agenteOrigem ?? (listaAgentes.length === 1 ? listaAgentes[0] : '');
   const mesEscolhido = mesReferencia || dataEmissao.substring(0, 7);
   const temDesconto = centavosDe(desconto) > 0;
-  const somaItens = items.reduce((s, i) => s + centavosDe(i.vlTotal), 0);
+  // O acréscimo (#153) vem como item, mas é mostrado no rodapé, junto do desconto.
+  const itensDaNota = items.filter((i) => !i.acrescimo);
+  const acrescimos = items.filter((i) => i.acrescimo);
+  const temAcrescimo = acrescimos.length > 0;
+  const somaItens = itensDaNota.reduce((s, i) => s + centavosDe(i.vlTotal), 0);
 
   const falhaCaptura = (mensagem: string) => {
     setErroCaptura(mensagem);
@@ -360,7 +366,7 @@ export default function NovaTransacao() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-linha">
-                  {items.map((item, idx) => (
+                  {itensDaNota.map((item, idx) => (
                     <tr key={idx}>
                       <td className="py-2.5 pr-3">
                         {item.descricao}
@@ -372,20 +378,27 @@ export default function NovaTransacao() {
                   ))}
                 </tbody>
                 <tfoot>
-                  {temDesconto && (
-                    <>
-                      <tr className="border-t border-linha-forte text-texto-2">
-                        <td className="pt-2.5">Soma dos itens</td>
-                        <td className="hidden sm:table-cell"></td>
-                        <td className="pt-2.5 valor">{formatarBRL(somaItens / 100)}</td>
-                      </tr>
-                      <tr className="text-sucesso">
-                        <td className="py-1">Desconto</td>
-                        <td className="hidden sm:table-cell"></td>
-                        <td className="py-1 valor">− {formatarBRL(desconto)}</td>
-                      </tr>
-                    </>
+                  {(temDesconto || temAcrescimo) && (
+                    <tr className="border-t border-linha-forte text-texto-2">
+                      <td className="pt-2.5">Soma dos itens</td>
+                      <td className="hidden sm:table-cell"></td>
+                      <td className="pt-2.5 valor">{formatarBRL(somaItens / 100)}</td>
+                    </tr>
                   )}
+                  {temDesconto && (
+                    <tr className="text-sucesso">
+                      <td className="py-1">Desconto</td>
+                      <td className="hidden sm:table-cell"></td>
+                      <td className="py-1 valor">− {formatarBRL(desconto)}</td>
+                    </tr>
+                  )}
+                  {acrescimos.map((item, idx) => (
+                    <tr key={`acrescimo-${idx}`} className="text-texto-2">
+                      <td className="py-1">{item.descricao === DESCRICAO_ACRESCIMO ? 'Acréscimos' : item.descricao}</td>
+                      <td className="hidden sm:table-cell"></td>
+                      <td className="py-1 valor">+ {formatarBRL(item.vlTotal)}</td>
+                    </tr>
+                  ))}
                   <tr className="border-t border-linha-forte font-semibold">
                     <td className="py-2.5" colSpan={1}>Total</td>
                     <td className="hidden sm:table-cell"></td>
@@ -393,6 +406,11 @@ export default function NovaTransacao() {
                   </tr>
                 </tfoot>
               </table>
+              {temAcrescimo && (
+                <p className="mt-2 text-[13px] text-texto-3">
+                  A nota cobrou mais que a soma dos itens (taxa de serviço, frete…). A diferença será salva como um item à parte, para você categorizar.
+                </p>
+              )}
               {temDesconto && !ajustandoDescontos && (
                 <p className="mt-2 text-[13px] text-texto-3">
                   O desconto foi dividido entre os itens, proporcional ao valor.{' '}

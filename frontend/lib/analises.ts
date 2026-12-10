@@ -1,7 +1,8 @@
 // Cálculos do dashboard sobre as compras de um período (já filtradas). Funções puras: recebem as
 // transações como vêm da API (valores em string BR) e devolvem números para exibição. Todas,
 // menos `resumirEntradas`, esperam só saídas (o dashboard separa as entradas antes). Por item, o
-// valor é sempre o líquido (`valorLiquido`: bruto − desconto do item, #152), para fechar com o total pago.
+// valor é sempre o líquido (`valorLiquido`: bruto − desconto do item, #152), para fechar com o total pago;
+// o que a nota cobrou além dos itens já está num item de acréscimo (#153), que fica fora dos produtos.
 
 import { paraNumero } from './moeda';
 import { valorLiquido } from './desconto';
@@ -121,7 +122,8 @@ export function agruparProdutos(transacoes: Transacao[]): Produto[] {
   for (const t of ordenadas) {
     for (const item of t.items ?? []) {
       const descricao = item.descricao.trim();
-      if (!descricao) continue;
+      // Acréscimo da nota (taxa de serviço, frete…; #153) não é produto: conta só nas categorias.
+      if (!descricao || item.acrescimo) continue;
       const un = (item.un || '').trim().toUpperCase();
       const chave = `${chaveDescricao(descricao)}|${un}`;
       const qtd = paraNumero(item.qtd);

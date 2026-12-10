@@ -10,6 +10,11 @@ export interface Item {
   /** Parte do desconto da nota que cabe ao item ('0,00' = nenhum). */
   desconto: string
   categoria: string
+  /**
+   * Item sintético com o que a nota cobrou além dos itens (taxa de serviço, frete…; #153). Entra
+   * nas análises por categoria, mas não nas de produto; não recebe desconto.
+   */
+  acrescimo?: boolean
 }
 
 export interface Transacao {

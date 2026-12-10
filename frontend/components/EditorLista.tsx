@@ -5,15 +5,15 @@ import { buscarApi } from '../lib/cliente';
 import Botao, { Spinner } from './Botao';
 import { CloseIcon, PencilIcon, TrashIcon } from './icons';
 import { PedirSeFaltouPermissao } from './PedirPermissao';
-import { mesmoNome } from '../lib/categorias';
+import { mesmoNome, ordenarCategorias } from '../lib/categorias';
 
 export type ChaveLista = 'categorias' | 'categorias-entrada' | 'agentes';
 
 /** Campo do JSON (resposta do GET e corpo do POST) de cada lista. */
 const CAMPO: Record<ChaveLista, string> = { categorias: 'categorias', 'categorias-entrada': 'categoriasEntrada', agentes: 'agentes' };
 
-/** Listas que têm rota de renomear no próprio registro (`PUT /api/<chave>/nome`). */
-const RENOMEAVEIS: ChaveLista[] = ['agentes'];
+/** Categorias são mostradas em ordem alfabética (como o GET devolve); contas seguem a ordem salva. */
+const ALFABETICAS: ChaveLista[] = ['categorias', 'categorias-entrada'];
 
 /**
  * Carrega e salva uma das listas do usuário (`/api/categorias`, `/api/categorias-entrada` ou
@@ -75,9 +75,13 @@ export function useListaServidor(chave: ChaveLista) {
    * Renomeia na hora, fora do "Salvar alterações": um item que já está no servidor vai pelo PUT
    * (mantém o registro e o que aponta para ele); um incluído e ainda não salvo muda só aqui.
    * As outras alterações pendentes continuam pendentes. Devolve '' em caso de sucesso ou o erro.
+   * Todas as listas têm a rota `PUT /api/<chave>/nome` (#140, #148).
    */
   const renomear = async (antigo: string, novo: string): Promise<string> => {
-    const trocar = (lista: string[], nome: string) => lista.map((i) => (i === antigo ? nome : i));
+    const trocar = (lista: string[], nome: string) => {
+      const trocada = lista.map((i) => (i === antigo ? nome : i));
+      return ALFABETICAS.includes(chave) ? ordenarCategorias(trocada) : trocada;
+    };
     if (!salvos.includes(antigo)) {
       setItensEstado((atuais) => trocar(atuais, novo));
       return '';
@@ -106,7 +110,7 @@ export function useListaServidor(chave: ChaveLista) {
     sujo,
     salvar,
     recarregar: carregar,
-    renomear: RENOMEAVEIS.includes(chave) ? renomear : undefined,
+    renomear,
   };
 }
 
@@ -165,7 +169,7 @@ export default function EditorLista({
     else setRenomeando(null);
   };
 
-  const existe = (nome: string) => itens.some((i) => i.toLowerCase() === nome.toLowerCase());
+  const existe = (nome: string) => itens.some((i) => mesmoNome(i, nome));
 
   const incluir = (nome: string) => {
     const limpo = nome.trim();

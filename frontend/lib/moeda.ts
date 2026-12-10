@@ -33,6 +33,8 @@ export function mesDaTransacao(t: { mesReferencia?: string; dataEmissao: string 
 
 /** "2026-11" → "novembro de 2026". */
 export function nomeMes(mesAno: string): string {
+  // Registros sem data ficam no mês '' (ver `semData` em lib/periodo.ts).
+  if (!mesAno) return 'Sem data';
   const [ano, mes] = mesAno.split('-').map(Number);
   return new Date(ano, mes - 1).toLocaleString('pt-BR', { month: 'long', year: 'numeric' });
 }

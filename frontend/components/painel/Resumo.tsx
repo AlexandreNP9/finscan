@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import Link from 'next/link';
 import { formatarBRL, formatarData, paraNumero } from '../../lib/moeda';
 import { valorLiquido } from '../../lib/desconto';
-import { rotuloComparacao, rotuloPeriodo, type Periodo } from '../../lib/periodo';
+import { rotuloComparacao, rotuloPeriodo, semData, type Periodo } from '../../lib/periodo';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 import type { DadosPainel } from '../../lib/painel';
 import type { SaldoConta, Transacao } from '../../types';
@@ -82,7 +82,8 @@ export function CabecalhoPeriodo({
     <>
       <SeletorPeriodo periodo={periodo} meses={meses} aoMudar={aoMudar} />
       <p className="mt-1 text-[36px] md:text-[48px] font-semibold tracking-tight leading-tight">{formatarBRL(total)}</p>
-      <Variacao atual={total} anterior={totalAnterior} comparacao={rotuloComparacao(periodo)} />
+      {/* Registros sem data não têm período anterior para comparar. */}
+      {!semData(periodo) && <Variacao atual={total} anterior={totalAnterior} comparacao={rotuloComparacao(periodo)} />}
     </>
   );
 }

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { buscarApi } from './cliente';
 import { mesDaTransacao, paraNumero } from './moeda';
-import { consultaDoPeriodo, noPeriodo, periodoAnterior, periodoDaConsulta, type Periodo } from './periodo';
+import { consultaDoPeriodo, noPeriodo, periodoAnterior, periodoDaConsulta, semData, type Periodo } from './periodo';
 import { resumir, resumirEntradas } from './analises';
 import type { SaldoConta, Transacao } from '../types';
 
@@ -69,7 +69,7 @@ export function useResumoPeriodo(dados: DadosPainel, periodo: Periodo | null) {
   const { saidas, entradas } = dados;
   const doPeriodo = useMemo(() => (periodo ? saidas.filter((t) => noPeriodo(t, periodo)) : []), [saidas, periodo]);
   const totalAnterior = useMemo(() => {
-    if (!periodo) return 0;
+    if (!periodo || semData(periodo)) return 0;
     const anterior = periodoAnterior(periodo);
     return saidas.filter((t) => noPeriodo(t, anterior)).reduce((s, t) => s + paraNumero(t.valorTotal), 0);
   }, [saidas, periodo]);

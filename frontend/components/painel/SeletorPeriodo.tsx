@@ -2,7 +2,7 @@
 
 import { deslocarMes, nomeMes } from '../../lib/moeda';
 import { useState } from 'react';
-import { ATALHOS, dataValida, deslocarDia, hoje, periodoDoAtalho, rotuloPeriodo, type Periodo } from '../../lib/periodo';
+import { ATALHOS, dataValida, deslocarDia, hoje, periodoDoAtalho, rotuloPeriodo, semData, type Periodo } from '../../lib/periodo';
 import { ChevronIcon } from '../icons';
 
 type Props = {
@@ -29,7 +29,9 @@ export default function SeletorPeriodo({ periodo, meses, aoMudar }: Props) {
   const escolher = (valor: string) => {
     if (valor.startsWith('mes:')) return aoMudar({ tipo: 'mes', mes: valor.slice(4) });
     if (valor.startsWith('atalho:')) return aoMudar(periodoDoAtalho(valor.slice(7) as (typeof ATALHOS)[number]['id']));
-    // Personalizado parte do período atual, para o usuário só ajustar as pontas.
+    // Personalizado parte do período atual, para o usuário só ajustar as pontas (sem data: dos
+    // últimos 30 dias).
+    if (semData(periodo)) return aoMudar({ tipo: 'intervalo', inicio: deslocarDia(hoje(), -29), fim: hoje(), atalho: 'personalizado' });
     const [inicio, fim] =
       periodo.tipo === 'mes'
         ? [`${periodo.mes}-01`, deslocarDia(`${deslocarMes(periodo.mes, 1)}-01`, -1)]

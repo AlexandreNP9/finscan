@@ -53,6 +53,12 @@ export function periodoDoAtalho(atalho: Exclude<AtalhoIntervalo, 'personalizado'
   return { tipo: 'intervalo', inicio: deslocarDia(referencia, -(dias - 1)), fim: referencia, atalho };
 }
 
+/**
+ * O "mês" dos registros sem data (`mesDaTransacao` = ''): não tem dias, mês anterior nem lugar na
+ * linha do tempo, então não entra em comparação, média por dia, evolução nem calendário.
+ */
+export const semData = (p: Periodo): boolean => p.tipo === 'mes' && p.mes === '';
+
 /** A transação conta neste período? */
 export function noPeriodo(t: { mesReferencia?: string; dataEmissao: string }, p: Periodo): boolean {
   if (p.tipo === 'mes') return mesDaTransacao(t) === p.mes;
@@ -74,6 +80,7 @@ export function rotuloPeriodo(p: Periodo): string {
 
 /** Como o período anterior aparece na comparação: "em outubro" ou "nos 30 dias anteriores". */
 export function rotuloComparacao(p: Periodo): string {
+  if (semData(p)) return '';
   if (p.tipo === 'mes') return `em ${nomeMes(deslocarMes(p.mes, -1)).replace(/ de \d{4}$/, '')}`;
   const dias = diasEntre(p.inicio, p.fim);
   return dias === 1 ? 'no dia anterior' : `nos ${dias} dias anteriores`;
@@ -84,14 +91,16 @@ export function rotuloComparacao(p: Periodo): string {
  * (o mês atual conta até hoje).
  */
 export function diasDecorridos(p: Periodo, referencia = hoje()): number {
+  if (semData(p)) return 0;
   const [inicio, fim] =
     p.tipo === 'mes' ? [`${p.mes}-01`, deslocarDia(`${deslocarMes(p.mes, 1)}-01`, -1)] : [p.inicio, p.fim];
   const ate = fim < referencia ? fim : referencia;
   return ate < inicio ? 0 : diasEntre(inicio, ate);
 }
 
-/** Mês em que termina o período (para posicionar a evolução mensal). */
+/** Mês em que termina o período (para posicionar a evolução mensal); sem data, o mês atual. */
 export function mesFinal(p: Periodo): string {
+  if (semData(p)) return hoje().slice(0, 7);
   return p.tipo === 'mes' ? p.mes : p.fim.slice(0, 7);
 }
 

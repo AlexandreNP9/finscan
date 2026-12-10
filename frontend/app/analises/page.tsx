@@ -124,7 +124,7 @@ function ConteudoAnalises() {
     [resumoEntradas],
   );
   // O calendário só faz sentido para um mês.
-  const calendario = useMemo(() => (periodo?.tipo === 'mes' ? gastoPorDia(doPeriodo, periodo.mes) : null), [periodo, doPeriodo]);
+  const calendario = useMemo(() => (periodo?.tipo === 'mes' && periodo.mes ? gastoPorDia(doPeriodo, periodo.mes) : null), [periodo, doPeriodo]);
   const comprasDoDia = (diaDetalhe && calendario?.dias.get(diaDetalhe)?.compras) || [];
 
   if (semConteudo(dados) || !periodo) return <EstadoPainel dados={dados} />;

@@ -52,14 +52,17 @@ export async function POST(request: Request) {
 
     // Desconto (procura na lista de totais a label exata). Mesma regra em /api/sefaz-html.
     let descontoInformado = '0,00';
+    const rotulos: string[] = [];
     $('#linhaTotal').each((i, el) => {
       const label = $(el).find('label').text().trim();
+      rotulos.push(label);
       if (label.includes('Descontos R$:')) {
         descontoInformado = $(el).find('.totalNumb').text().trim();
       }
     });
-    // A página só traz o desconto total: ele é rateado entre os itens (que vêm sem desconto).
-    const { itens: itensComDesconto, desconto } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado);
+    // A página só traz o desconto total: ele é rateado entre os itens (que vêm sem desconto). O que
+    // a nota cobrou além dos itens (taxa de serviço, frete…) vira um item de acréscimo (#153).
+    const { itens: itensComDesconto, desconto, acrescimo } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado, rotulos);
 
     // Data e Hora da Emissão (Busca na lista de informações gerais via Regex)
     let emissao = '';
@@ -77,6 +80,7 @@ export async function POST(request: Request) {
       estabelecimento,
       endereco,
       desconto,
+      acrescimo,
       emissao
     });
 

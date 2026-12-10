@@ -20,12 +20,22 @@ export function ValorItem({ item }: { item: { vlTotal: string; desconto?: string
   );
 }
 
-type ItemComDesconto = { descricao: string; vlTotal: string; desconto: string };
+/** Marca o item com o que a nota cobrou além dos itens (taxa de serviço, frete…; #153). */
+export function SeloAcrescimo() {
+  return (
+    <span className="ml-1.5 inline-block rounded bg-black/[0.06] px-1.5 py-0.5 align-middle text-[12px] font-medium text-texto-2">
+      acréscimo da nota
+    </span>
+  );
+}
+
+type ItemComDesconto = { descricao: string; vlTotal: string; desconto: string; acrescimo?: boolean };
 
 /**
  * Distribui o desconto da nota entre os itens. A SEFAZ só informa o total, que chega rateado
  * proporcionalmente; aqui o usuário corrige (ex.: os R$ 149,99 eram todos do pote). O total é
- * fixo (o valor pago não muda): só dá para confirmar quando a soma dos itens bate com ele.
+ * fixo (o valor pago não muda): só dá para confirmar quando a soma dos itens bate com ele. O item de
+ * acréscimo (#153) não recebe desconto: não aparece aqui e volta sempre com "0,00".
  */
 export function EditorDescontos({
   itens,
@@ -38,7 +48,7 @@ export function EditorDescontos({
   itens: ItemComDesconto[];
   /** Desconto total da compra ("144,00"). */
   desconto: string;
-  /** Desconto de cada item, na ordem de `itens` ("6,83"). */
+  /** Desconto de cada item, na ordem de `itens` ("6,83"; o de acréscimo, "0,00"). */
   aoConfirmar: (descontos: string[]) => void;
   aoCancelar: () => void;
   salvando?: boolean;
@@ -53,7 +63,8 @@ export function EditorDescontos({
   const excedidos = itens.map((i, k) => centavos[k] > centavosDe(i.vlTotal));
   const valido = falta === 0 && !excedidos.some(Boolean);
 
-  const ratear = () => setValores(ratearDesconto(itens.map((i) => centavosDe(i.vlTotal)), alvo).map((c) => (c ? centavosParaBR(c) : '')));
+  const ratear = () =>
+    setValores(ratearDesconto(itens.map((i) => (i.acrescimo ? 0 : centavosDe(i.vlTotal))), alvo).map((c) => (c ? centavosParaBR(c) : '')));
   const mudar = (k: number, valor: string) => setValores((atuais) => atuais.map((v, j) => (j === k ? valor : v)));
 
   return (
@@ -64,7 +75,7 @@ export function EditorDescontos({
       </p>
 
       <ul className="mt-3 divide-y divide-linha">
-        {itens.map((item, k) => (
+        {itens.map((item, k) => !item.acrescimo && (
           <li key={k} className="flex items-center gap-3 py-2">
             <div className="min-w-0 flex-1">
               <label htmlFor={`desconto-item-${k}`} className="block text-[14px] break-words">{item.descricao}</label>
@@ -93,7 +104,7 @@ export function EditorDescontos({
       </p>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <Botao onClick={() => aoConfirmar(valores.map((v) => centavosParaBR(centavosDe(v))))} disabled={!valido || salvando}>
+        <Botao onClick={() => aoConfirmar(valores.map((v, k) => centavosParaBR(itens[k].acrescimo ? 0 : centavosDe(v))))} disabled={!valido || salvando}>
           {salvando ? <><Spinner /> Salvando…</> : rotuloConfirmar}
         </Botao>
         <Botao variante="secundario" onClick={ratear} disabled={salvando}>Ratear proporcionalmente</Botao>

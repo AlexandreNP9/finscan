@@ -277,6 +277,7 @@ export async function listarTransacoes(escopo: Escopo): Promise<Transacao[]> {
       vlTotal: numericParaBr(i.vlTotal, 2),
       desconto: numericParaBr(i.desconto, 2),
       categoria: i.categoria ?? '',
+      acrescimo: i.acrescimo,
     });
     itensPorTransacao.set(i.transacaoId, lista);
   }
@@ -321,13 +322,13 @@ export async function criarTransacao(payload: unknown, escopo: Escopo): Promise<
     const categoriaIds = await resolverCategorias(tx, itensEntrada, escopo);
     if (itensEntrada.length > 0) {
       const linhas = itensEntrada.map((i, ordem) => lerItem(i, ordem, id, categoriaIds));
-      // Cliente que só mandou o desconto da nota (sem o de cada item): rateia aqui.
+      // Cliente que só mandou o desconto da nota (sem o de cada item): rateia aqui, fora do acréscimo.
       const descontoNota = centavosDe(numericParaBr(cabecalho.desconto, 2));
       if (descontoNota > 0 && !itensEntrada.some((i) => 'desconto' in i)) {
-        const partes = ratearDesconto(linhas.map((l) => centavosDe(numericParaBr(l.vlTotal, 2))), descontoNota);
+        const partes = ratearDesconto(linhas.map((l) => (l.acrescimo ? 0 : centavosDe(numericParaBr(l.vlTotal, 2)))), descontoNota);
         linhas.forEach((l, k) => { l.desconto = centavosParaNumeric(partes[k]); });
       }
-      await tx.insert(itens).values(linhas.map((l) => ({ ...l, desconto: l.desconto ?? '0' })));
+      await tx.insert(itens).values(linhas.map((l) => ({ ...l, desconto: l.desconto ?? '0', acrescimo: l.acrescimo ?? false })));
       await recalcularDesconto(tx, id);
     }
     return id;
@@ -375,14 +376,15 @@ export async function atualizarTransacao(payload: unknown, escopo: Escopo): Prom
     const mantidos = new Set<number>();
 
     for (const [ordem, entrada] of itensEntrada.entries()) {
-      // Item sem `desconto` no payload (cliente que não conhece o campo) mantém o gravado.
-      const { desconto, ...valores } = lerItem(entrada, ordem, transacaoId, categoriaIds);
+      // Item sem `desconto`/`acrescimo` no payload (cliente que não conhece o campo) mantém o gravado.
+      const { desconto, acrescimo, ...valores } = lerItem(entrada, ordem, transacaoId, categoriaIds);
       const idEntrada = entrada.id;
       if (typeof idEntrada === 'number' && existentes.has(idEntrada)) {
-        await tx.update(itens).set(desconto === undefined ? valores : { ...valores, desconto }).where(eq(itens.id, idEntrada));
+        const opcionais = { ...(desconto === undefined ? {} : { desconto }), ...(acrescimo === undefined ? {} : { acrescimo }) };
+        await tx.update(itens).set({ ...valores, ...opcionais }).where(eq(itens.id, idEntrada));
         mantidos.add(idEntrada);
       } else {
-        await tx.insert(itens).values({ ...valores, desconto: desconto ?? '0' });
+        await tx.insert(itens).values({ ...valores, desconto: desconto ?? '0', acrescimo: acrescimo ?? false });
       }
     }
 
@@ -957,8 +959,19 @@ async function recalcularDesconto(tx: Tx, transacaoId: number): Promise<void> {
 /** 12345 → "123.45" (centavos → numeric do Postgres). */
 const centavosParaNumeric = (c: number) => `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
 
-/** Desconto do item: ausente = undefined (mantém/zero); precisa ficar entre 0 e o valor do item. */
-function lerDescontoItem(i: Objeto, vlTotal: string): string | undefined {
+/** Acréscimo da nota (#153): ausente = undefined (mantém/false); senão precisa ser booleano. */
+function lerAcrescimoItem(i: Objeto): boolean | undefined {
+  if (!('acrescimo' in i) || i.acrescimo === undefined) return undefined;
+  if (typeof i.acrescimo !== 'boolean') throw new ErroValidacao('Campo "acrescimo" do item inválido.');
+  return i.acrescimo;
+}
+
+/**
+ * Desconto do item: ausente = undefined (mantém/zero); precisa ficar entre 0 e o valor do item.
+ * O item de acréscimo não tem desconto.
+ */
+function lerDescontoItem(i: Objeto, vlTotal: string, acrescimo: boolean | undefined): string | undefined {
+  if (acrescimo) return '0';
   if (!('desconto' in i)) return undefined;
   const desconto = brParaNumeric(i.desconto, 'desconto') ?? '0';
   const c = centavosDe(numericParaBr(desconto, 2));
@@ -972,6 +985,7 @@ function lerDescontoItem(i: Objeto, vlTotal: string): string | undefined {
 function lerItem(i: Objeto, ordem: number, transacaoId: number, categoriaIds: Map<string, number>) {
   const nomeCategoria = texto(i.categoria);
   const vlTotal = brParaNumeric(i.vlTotal, 'vlTotal') ?? '0';
+  const acrescimo = lerAcrescimoItem(i);
   return {
     transacaoId,
     ordem,
@@ -981,7 +995,8 @@ function lerItem(i: Objeto, ordem: number, transacaoId: number, categoriaIds: Ma
     un: texto(i.un) || 'UN',
     vlUnit: brParaNumeric(i.vlUnit, 'vlUnit') ?? '0',
     vlTotal,
-    desconto: lerDescontoItem(i, vlTotal),
+    desconto: lerDescontoItem(i, vlTotal, acrescimo),
+    acrescimo,
     categoriaId: nomeCategoria ? categoriaIds.get(nomeCategoria)! : null,
   };
 }

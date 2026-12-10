@@ -46,22 +46,70 @@ export function valorLiquido(item: { vlTotal: string; desconto?: string }): numb
  */
 export function descontoDaNota(totaisItens: number[], valorPago: number, informado: number): number {
   if (informado > 0) return informado;
+  if (valorPago <= 0) return 0; // página sem o valor pago: não dá para deduzir
   const soma = totaisItens.reduce((s, v) => s + v, 0);
   return Math.max(0, soma - valorPago);
 }
 
 /**
- * Itens lidos da página da SEFAZ (sem desconto) → com o desconto da nota rateado entre eles.
- * Devolve também o desconto total ("12,34"). Usado pelos dois parsers (/api/sefaz e /api/sefaz-html).
+ * Itens lidos da página da SEFAZ (sem desconto) → com o desconto da nota rateado entre eles e, se
+ * a nota cobrou mais que a soma dos itens menos o desconto, um item de acréscimo no fim (#153).
+ * Devolve também o desconto e o acréscimo totais ("12,34"). `rotulos` são os rótulos dos totais da
+ * página (dão nome ao acréscimo). Usado pelos dois parsers (/api/sefaz e /api/sefaz-html).
  */
-export function distribuirDescontoDaNota<T extends { vlTotal: string }>(
+export function distribuirDescontoDaNota<T extends { id: number; vlTotal: string }>(
   itens: T[],
   valorPago: string,
   descontoInformado: string,
-): { itens: (T & { desconto: string })[]; desconto: string } {
+  rotulos: string[] = [],
+): { itens: (T & { desconto: string })[]; desconto: string; acrescimo: string } {
   const totais = itens.map((i) => centavosDe(i.vlTotal));
-  const desconto = descontoDaNota(totais, centavosDe(valorPago), centavosDe(descontoInformado));
+  const pago = centavosDe(valorPago);
+  const desconto = descontoDaNota(totais, pago, centavosDe(descontoInformado));
   const partes = ratearDesconto(totais, desconto);
   const reparte = partes.reduce((s, p) => s + p, 0);
-  return { itens: itens.map((i, k) => ({ ...i, desconto: centavosParaBR(partes[k]) })), desconto: centavosParaBR(reparte) };
+  const comDesconto = itens.map((i, k) => ({ ...i, desconto: centavosParaBR(partes[k]) }));
+  // Sem valor pago (página sem o total) não há como saber o acréscimo.
+  const acrescimo = pago > 0 && itens.length > 0 ? acrescimoDaNota(totais, pago, reparte) : 0;
+  if (acrescimo > 0) {
+    const id = Math.max(...itens.map((i) => i.id)) + 1;
+    comDesconto.push({ ...comDesconto[0], ...itemDeAcrescimo(acrescimo, descricaoDoAcrescimo(rotulos)), id });
+  }
+  return { itens: comDesconto, desconto: centavosParaBR(reparte), acrescimo: centavosParaBR(acrescimo) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Acréscimos da nota (#153): taxa de serviço, frete, couvert… A nota cobra mais que a soma dos
+// itens (já com desconto) e a diferença não está em nenhum item. Ela vira um item à parte
+// (`acrescimo: true`, sem código e sem categoria), que o usuário categoriza como quiser: assim a
+// soma dos itens nas análises bate com o valor pago. O item de acréscimo fica fora das análises de
+// produto (não é um produto) e não recebe desconto.
+
+/** Descrição do item de acréscimo quando a página não diz de que é. */
+export const DESCRICAO_ACRESCIMO = 'Acréscimos da nota';
+
+/** Acréscimo da nota, em centavos: o que o valor pago passa da soma dos itens menos o desconto. */
+export function acrescimoDaNota(totaisItens: number[], valorPago: number, desconto: number): number {
+  const soma = totaisItens.reduce((s, v) => s + v, 0);
+  return Math.max(0, valorPago - (soma - desconto));
+}
+
+/** Item sintético com o acréscimo da nota (valor em centavos). */
+export function itemDeAcrescimo(centavos: number, descricao = DESCRICAO_ACRESCIMO) {
+  const valor = centavosParaBR(centavos);
+  return { codigo: '', descricao, qtd: '1', un: 'UN', vlUnit: valor, vlTotal: valor, desconto: '0,00', categoria: '', acrescimo: true };
+}
+
+/** Rótulos dos totais da página da SEFAZ que indicam acréscimo (o valor vem da diferença). */
+const ROTULO_ACRESCIMO = /acr[eé]scimo|outras despesas|frete|seguro|servi[cç]o|couvert|entrega|gorjeta/i;
+
+/**
+ * Descrição do item de acréscimo a partir dos rótulos dos totais da nota ("Taxa de serviço R$:" →
+ * "Taxa de serviço"). Com nenhum ou mais de um rótulo de acréscimo, a descrição genérica.
+ */
+export function descricaoDoAcrescimo(rotulos: string[]): string {
+  const achados = rotulos
+    .map((r) => r.replace(/\(?R\$\)?\s*:?\s*$/i, '').replace(/:\s*$/, '').replace(/\s+/g, ' ').trim())
+    .filter((r) => r && ROTULO_ACRESCIMO.test(r));
+  return achados.length === 1 ? achados[0] : DESCRICAO_ACRESCIMO;
 }

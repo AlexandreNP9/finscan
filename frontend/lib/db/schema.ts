@@ -169,6 +169,9 @@ export const itens = pgTable(
     // Parte do desconto da nota que cabe a este item (0 ≤ desconto ≤ vl_total). A soma dos itens é
     // `transacoes.desconto` (o repositório recalcula). A SEFAZ só traz o total: ele é rateado (#152).
     desconto: numeric('desconto', { precision: 12, scale: 2 }).notNull().default('0'),
+    // Item sintético com o que a nota cobrou além dos itens (taxa de serviço, frete…; #153): entra
+    // nas análises por categoria, fica fora das de produto e não recebe desconto.
+    acrescimo: boolean('acrescimo').notNull().default(false),
     // null = item ainda não categorizado (aparece em /categorizar).
     // Remover uma categoria da lista devolve seus itens para "não categorizado".
     categoriaId: integer('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),

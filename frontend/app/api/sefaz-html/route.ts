@@ -57,14 +57,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ sucesso: false, erro: 'Nenhum item encontrado no HTML.' });
     }
 
-    // Desconto: mesma regra de /api/sefaz (rótulo "Descontos R$:" na lista de totais), rateado entre os itens.
+    // Desconto e acréscimo: mesma regra de /api/sefaz (rótulo "Descontos R$:" na lista de totais),
+    // desconto rateado entre os itens e o que a nota cobrou além deles num item de acréscimo (#153).
     let descontoInformado = '0,00';
+    const rotulos: string[] = [];
     $('#linhaTotal').each((i, el) => {
-      if ($(el).find('label').text().includes('Descontos R$:')) descontoInformado = $(el).find('.totalNumb').text().trim();
+      const label = $(el).find('label').text().trim();
+      rotulos.push(label);
+      if (label.includes('Descontos R$:')) descontoInformado = $(el).find('.totalNumb').text().trim();
     });
-    const { itens: itensComDesconto, desconto } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado);
+    const { itens: itensComDesconto, desconto, acrescimo } = distribuirDescontoDaNota(itens, valorTotalNota, descontoInformado, rotulos);
 
-    return NextResponse.json({ sucesso: true, estabelecimento, valorTotalNota, desconto, emissao, chave, itens: itensComDesconto });
+    return NextResponse.json({ sucesso: true, estabelecimento, valorTotalNota, desconto, acrescimo, emissao, chave, itens: itensComDesconto });
     
   } catch (error) {
     console.error('Erro ao processar o HTML da SEFAZ:', error);

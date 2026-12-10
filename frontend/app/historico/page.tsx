@@ -15,7 +15,7 @@ import { useHoje } from '../../lib/relogio';
 import { formatarSaldo } from '../../components/SaldosContas';
 import LinhaSaldo from '../../components/painel/LinhaSaldo';
 import { PedirSeFaltouPermissao } from '../../components/PedirPermissao';
-import { EditorDescontos, ValorItem } from '../../components/Descontos';
+import { EditorDescontos, SeloAcrescimo, ValorItem } from '../../components/Descontos';
 import { centavosDe } from '../../lib/desconto';
 
 /** `liquido`: no extrato de uma conta, quanto ela ganhou (+) ou perdeu (−) no mês. */
@@ -785,7 +785,7 @@ function TabelaItens({
             {itens.map((item) => (
               <tr key={item.id}>
                 <td className="py-2 pr-3">
-                  <span className="block">{item.descricao}</span>
+                  <span className="block">{item.descricao}{item.acrescimo && <SeloAcrescimo />}</span>
                   <span className="block text-[13px] text-texto-3 tabular-nums">
                     {item.qtd} {item.un} × {formatarBRL(item.vlUnit)}
                     {!podeEditar && <span className="sm:hidden">{item.categoria ? ` · ${item.categoria}` : ''}</span>}

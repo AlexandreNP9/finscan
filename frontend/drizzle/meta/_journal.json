@@ -85,6 +85,13 @@
       "when": 1796871676384,
       "tag": "0011_descontos_itens",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796872439318,
+      "tag": "0012_acrescimos_itens",
+      "breakpoints": true
     }
   ]
 }

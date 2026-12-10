@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useMemo } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { buscarApi } from '../../lib/cliente';
 import Link from 'next/link';
 import { deslocarMes, formatarBRL, formatarData, mesDaTransacao, paraNumero } from '../../lib/moeda';
 import { consultaDoPeriodo, diasDecorridos, mesFinal } from '../../lib/periodo';
@@ -29,7 +30,6 @@ import CalendarioGastos from '../../components/painel/CalendarioGastos';
 import Detalhe from '../../components/painel/Detalhe';
 import { CabecalhoPeriodo, DetalheCategoria, EstadoPainel, semConteudo } from '../../components/painel/Resumo';
 
-const MAX_CATEGORIAS = 5;
 const MAX_ESTABELECIMENTOS = 5;
 const MAX_PRODUTOS = 5;
 const MESES_EVOLUCAO = 6;
@@ -112,12 +112,24 @@ function ConteudoAnalises() {
     () => [...estabelecimentos].sort((a, b) => b.compras - a.compras || b.valor - a.valor).slice(0, MAX_ESTABELECIMENTOS),
     [estabelecimentos],
   );
+  // Categorias cadastradas (ordem alfabética da API): as sem gasto no período vão no fim do ranking.
+  const [cadastradas, setCadastradas] = useState<string[]>([]);
+  useEffect(() => {
+    buscarApi('/api/categorias')
+      .then((res) => res.json())
+      .then((data) => data.sucesso && setCadastradas(data.categorias))
+      .catch(() => {});
+  }, []);
+  const linhasCategorias = useMemo(() => {
+    const comGasto = new Set(categorias.map((c) => c.nome));
+    return [
+      ...categorias.map((c) => ({ ...c, aoClicar: () => setCategoriaDetalhe(c.nome) })),
+      ...cadastradas.filter((nome) => !comGasto.has(nome)).map((nome) => ({ nome, valor: 0 })),
+    ];
+  }, [categorias, cadastradas, setCategoriaDetalhe]);
   const dias = useMemo(() => porDiaDaSemana(doPeriodo), [doPeriodo]);
   const horarios = useMemo(() => porFaixaDeHorario(doPeriodo), [doPeriodo]);
   const diasNoPeriodo = periodo ? diasDecorridos(periodo) : 0;
-
-  const visiveis = categorias.slice(0, MAX_CATEGORIAS);
-  const restante = categorias.slice(MAX_CATEGORIAS).reduce((s, c) => s + c.valor, 0);
 
   const composicaoEntradas = useMemo(
     () => composicaoPorCategoria(resumoEntradas.categorias, resumoEntradas.semCategoria, 6),
@@ -212,11 +224,9 @@ function ConteudoAnalises() {
           titulo="Por categoria"
           total={totalPeriodo}
           vazio="Nenhum item categorizado neste período."
-          linhas={visiveis.map((c) => ({ ...c, aoClicar: () => setCategoriaDetalhe(c.nome) }))}
-          rodape={[
-            { nome: `Outras ${categorias.length - MAX_CATEGORIAS} categorias`, valor: restante },
-            { nome: 'Sem categoria', valor: semCategoria },
-          ]}
+          // Todas as categorias: as com gasto no período (maior primeiro), depois as cadastradas sem gasto.
+          linhas={linhasCategorias}
+          rodape={[{ nome: 'Sem categoria', valor: semCategoria }]}
         />
 
         {temEntradas && (

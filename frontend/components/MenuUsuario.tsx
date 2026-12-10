@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import LinkPainel from './LinkPainel';
 import { buscarApi } from '../lib/cliente';
 import { useContexto } from '../lib/contexto-cliente';
 
@@ -80,6 +81,8 @@ export default function MenuUsuario() {
         <div role="menu" className="absolute right-0 top-12 z-40 w-60 rounded-lg border border-linha bg-superficie py-1 shadow-sm">
           <p className="px-4 py-2 text-[13px] text-texto-3 truncate" title={nome}>{nome || '…'}</p>
           <div className="border-t border-linha my-1" />
+          {/* No desktop "Análises" já está na navegação do topo; no celular, só aqui e na visão geral. */}
+          <LinkPainel role="menuitem" href="/analises" className={`${item} md:hidden`} onClick={() => setAberto(false)}>Análises</LinkPainel>
           <Link role="menuitem" href="/conta" className={item} onClick={() => setAberto(false)}>Minha conta</Link>
           <Link role="menuitem" href="/categorias" className={item} onClick={() => setAberto(false)}>Categorias</Link>
           <Link role="menuitem" href="/grupos" className={`${item} justify-between`} onClick={() => setAberto(false)}>

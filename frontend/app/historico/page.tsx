@@ -11,6 +11,7 @@ import { ChevronIcon, TrashIcon } from '../../components/icons';
 import type { Item, SaldoConta, Transacao } from '../../types';
 import { podeRegistrarNo, useContexto } from '../../lib/contexto-cliente';
 import { mexeNaConta, saldoPorDia, saldosApos, valorNaConta } from '../../lib/extrato';
+import { ordenarPorMomento } from '../../lib/analises';
 import { useHoje } from '../../lib/relogio';
 import { formatarSaldo } from '../../components/SaldosContas';
 import LinhaSaldo from '../../components/painel/LinhaSaldo';
@@ -41,13 +42,6 @@ const corDoValor = (t: Transacao) => (ehEntrada(t) ? 'text-sucesso' : ehTransfer
 const nomeDa = (t: Transacao) =>
   t.estabelecimento || (ehEntrada(t) ? 'Entrada sem descrição' : ehTransferencia(t) ? rota(t) : 'Estabelecimento desconhecido');
 const ROTULO_EXCLUIR: Record<Transacao['tipo'], string> = { saida: 'Excluir compra', entrada: 'Excluir entrada', transferencia: 'Excluir transferência' };
-
-/**
- * Mais recente primeiro, por data e horário; no mesmo dia, os sem horário ficam depois dos que têm
- * ("2026-11-10" < "2026-11-1014:30"). Empate: o registrado por último primeiro.
- */
-const ordenarPorMomento = (lista: Transacao[]) =>
-  [...lista].sort((a, b) => (b.dataEmissao + b.horaEmissao).localeCompare(a.dataEmissao + a.horaEmissao) || b.id - a.id);
 
 /** Minúsculas e sem acento, para a busca achar "acougue" em "Açougue". */
 const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

@@ -78,6 +78,13 @@ export function resumirEntradas(entradas: Transacao[]): { total: number; categor
   return { total, categorias: ordenar(porCategoria), semCategoria };
 }
 
+/**
+ * Mais recente primeiro, por data e horário; no mesmo dia, os sem horário ficam depois dos que têm
+ * ("2026-11-10" < "2026-11-1014:30"). Empate: o registrado por último primeiro.
+ */
+export const ordenarPorMomento = (lista: Transacao[]) =>
+  [...lista].sort((a, b) => (b.dataEmissao + b.horaEmissao).localeCompare(a.dataEmissao + a.horaEmissao) || b.id - a.id);
+
 /** Compras mais caras do período. */
 export function maioresCompras(transacoes: Transacao[], n: number): Transacao[] {
   return [...transacoes].sort((a, b) => paraNumero(b.valorTotal) - paraNumero(a.valorTotal)).slice(0, n);

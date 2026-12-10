@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import MenuUsuario from './MenuUsuario';
+import LinkPainel from './LinkPainel';
 import SeletorContexto, { alternarContexto } from './SeletorContexto';
 import { podeRegistrarNo, useContexto } from '../lib/contexto-cliente';
 import { formatarData } from '../lib/moeda';
@@ -18,12 +19,21 @@ type Props = {
   semNavInferior?: boolean;
 };
 
+// "Análises" fica só no menu do desktop: no celular a barra inferior já tem 5 itens, então ela é
+// aberta pelo link da visão geral ou pelo menu do avatar.
+const ANALISES = { href: '/analises', rotulo: 'Análises' };
+
 const LINKS = [
   { href: '/', rotulo: 'Visão geral', curto: 'Início', icone: <HomeIcon /> },
   { href: '/historico', rotulo: 'Histórico', curto: 'Histórico', icone: <ListIcon /> },
   { href: '/agentes', rotulo: 'Contas', curto: 'Contas', icone: <CarteiraIcon /> },
   { href: '/categorizar', rotulo: 'Categorizar', curto: 'Categorizar', icone: <TagIcon /> },
 ];
+
+/** Links para a visão geral e as análises levam o período junto (ver `LinkPainel`). */
+function LinkNav({ href, ...props }: Omit<ComponentProps<typeof Link>, 'href'> & { href: string }) {
+  return href === '/' || href === '/analises' ? <LinkPainel {...props} href={href} /> : <Link {...props} href={href} />;
+}
 
 function Contador({ n }: { n?: number }) {
   if (!n) return null;
@@ -49,12 +59,12 @@ export default function Estrutura({ children, pendentes, semNavInferior }: Props
     <div className="flex-1 flex flex-col">
       <header className="sticky top-0 z-30 bg-fundo border-b border-linha" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
         <div className="mx-auto w-full max-w-5xl h-16 px-4 md:px-6 flex items-center gap-3 md:gap-6">
-          <Link href="/" className="text-[17px] font-semibold tracking-tight">FinScan</Link>
+          <LinkPainel href="/" className="text-[17px] font-semibold tracking-tight">FinScan</LinkPainel>
           <SeletorContexto />
 
           <nav aria-label="Principal" className="hidden md:flex items-center gap-1">
-            {LINKS.map((l) => (
-              <Link
+            {[LINKS[0], ANALISES, ...LINKS.slice(1)].map((l) => (
+              <LinkNav
                 key={l.href}
                 href={l.href}
                 aria-current={ativo(l.href) ? 'page' : undefined}
@@ -64,7 +74,7 @@ export default function Estrutura({ children, pendentes, semNavInferior }: Props
               >
                 {l.rotulo}
                 {l.href === '/categorizar' && <Contador n={pendentes} />}
-              </Link>
+              </LinkNav>
             ))}
           </nav>
 
@@ -103,7 +113,14 @@ export default function Estrutura({ children, pendentes, semNavInferior }: Props
         >
           <div className={`grid ${podeRegistrar ? 'grid-cols-5' : 'grid-cols-4'} h-16`}>
             {LINKS.slice(0, 2).map((l) => (
-              <ItemNav key={l.href} href={l.href} rotulo={l.curto} icone={l.icone} ativo={ativo(l.href)} />
+              <ItemNav
+                key={l.href}
+                href={l.href}
+                rotulo={l.curto}
+                icone={l.icone}
+                // /analises não tem item na barra do celular: fica marcado o "Início", de onde ela é aberta.
+                ativo={ativo(l.href) || (l.href === '/' && rota.startsWith('/analises'))}
+              />
             ))}
             {podeRegistrar && <BotaoRegistrarCelular />}
             {LINKS.slice(2).map((l) => (
@@ -125,7 +142,7 @@ export default function Estrutura({ children, pendentes, semNavInferior }: Props
 
 function ItemNav({ href, rotulo, icone, ativo, contador }: { href: string; rotulo: string; icone: ReactNode; ativo: boolean; contador?: number }) {
   return (
-    <Link
+    <LinkNav
       href={href}
       aria-current={ativo ? 'page' : undefined}
       className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] ${ativo ? 'text-texto font-semibold' : 'text-texto-3'}`}
@@ -137,6 +154,6 @@ function ItemNav({ href, rotulo, icone, ativo, contador }: { href: string; rotul
           {contador}
         </span>
       )}
-    </Link>
+    </LinkNav>
   );
 }

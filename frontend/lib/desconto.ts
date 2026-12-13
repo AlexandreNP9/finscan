@@ -35,6 +35,29 @@ export function ratearDesconto(totais: number[], desconto: number): number[] {
   return resultado;
 }
 
+/** Como o desconto foi dividido: da nota toda (rateio entre todos), de itens específicos ou à mão. */
+export type ModoDesconto = 'nota' | 'itens' | 'valores';
+
+/** Rateia `desconto` (centavos) só entre os itens marcados; os outros ficam com 0. */
+export function ratearEntre(totais: number[], marcados: boolean[], desconto: number): number[] {
+  return ratearDesconto(totais.map((v, k) => (marcados[k] ? v : 0)), desconto);
+}
+
+const iguais = (a: number[], b: number[]) => a.length === b.length && a.every((v, k) => v === b[k]);
+
+/**
+ * Deduz o modo a partir dos descontos atuais dos itens (centavos), para o editor reabrir como foi
+ * deixado: igual ao rateio entre todos → 'nota'; só alguns itens com desconto, rateado entre eles →
+ * 'itens' (com esses marcados); qualquer outra divisão → 'valores'. `totais` com 0 nos itens que
+ * não entram (acréscimo).
+ */
+export function modoDosDescontos(totais: number[], descontos: number[], alvo: number): { modo: ModoDesconto; marcados: boolean[] } {
+  const marcados = descontos.map((d) => d > 0);
+  if (alvo > 0 && iguais(descontos, ratearDesconto(totais, alvo))) return { modo: 'nota', marcados };
+  if (marcados.some(Boolean) && iguais(descontos, ratearEntre(totais, marcados, alvo))) return { modo: 'itens', marcados };
+  return { modo: 'valores', marcados };
+}
+
 /** Valor do item depois do desconto, em reais (o que entra nas análises). */
 export function valorLiquido(item: { vlTotal: string; desconto?: string }): number {
   return (centavosDe(item.vlTotal) - centavosDe(item.desconto)) / 100;

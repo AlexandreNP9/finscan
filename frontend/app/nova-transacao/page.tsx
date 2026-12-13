@@ -413,9 +413,9 @@ export default function NovaTransacao() {
               )}
               {temDesconto && !ajustandoDescontos && (
                 <p className="mt-2 text-[13px] text-texto-3">
-                  O desconto foi dividido entre os itens, proporcional ao valor.{' '}
+                  O desconto foi dividido entre todos os itens, proporcional ao valor. Foi de um produto específico?{' '}
                   <button type="button" onClick={() => setAjustandoDescontos(true)} className="font-semibold text-acao underline underline-offset-2">
-                    Ajustar por item
+                    Indicar os itens
                   </button>
                 </p>
               )}
